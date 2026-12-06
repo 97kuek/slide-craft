@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { startLocalServer } from '../scripts/local-server.mjs';
+
+async function harness(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'slide-craft-'));
+  const assets = join(directory, 'assets');
+  await mkdir(assets);
+  await writeFile(join(assets, 'index.html'), '<title>Slide Craft</title>');
+  const project = join(directory, '資料');
+  await mkdir(project);
+  const options = { directory: join(directory, 'workspace'), assets, port: 0, projectRoots: [project] };
+  let server = await startLocalServer(options);
+  const origin = () => 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  return {
+    directory, project,
+    async restart() {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+      server = await startLocalServer(options);
+    },
+    get(path, headers) { return fetch(origin() + path, { headers }); },
+    send(path, method, body, from = origin()) {
+      return fetch(origin() + path, { method, headers: { origin: from, 'content-type': 'application/json' },
+        body: typeof body === 'undefined' ? undefined : JSON.stringify(body) });
+    },
+  };
+}
+
+test('local decks are regular HTML files and detect edits outside the browser', async t => {
+  const app = await harness(t);
+  assert.equal((await app.get('/')).status, 200);
+  const original = { name: '研究報告.html', html: '<section class="slide">旧版</section>' };
+  const create = await app.send('/api/decks', 'POST', original);
+  assert.equal(create.status, 201);
+  const saved = await create.json();
+  assert.equal(await readFile(saved.path, 'utf8'), original.html);
+  const path = '/api/decks/' + saved.id;
+  const revised = original.html.replace('旧版', '外部更新');
+  await writeFile(saved.path, revised);
+  assert.equal((await app.send(path, 'PUT', { ...original, revision: saved.revision })).status, 409);
+  const loaded = await (await app.get(path)).json();
+  assert.equal(loaded.html, revised);
+  assert.notEqual(loaded.revision, saved.revision);
+  assert.equal((await app.send(path, 'PUT', { ...original, revision: loaded.revision })).status, 200);
+  await app.restart();
+  assert.equal((await (await app.get(path)).json()).html, original.html);
+  assert.equal((await app.send(path, 'DELETE')).status, 200);
+  assert.equal((await app.get(path)).status, 404);
+  await assert.rejects(readFile(saved.path), { code: 'ENOENT' });
+});
+
+test('manual outlines, skill files and font settings survive restarting the local server', async t => {
+  const app = await harness(t);
+  const outlinePath = '/api/outline-drafts/' + randomUUID();
+  const outline = { title: '研究報告', input: '検証条件を共有する', template: 'neoai',
+    pages: [{ title: '背景', message: '条件を揃える', evidence: '' }], revision: 0 };
+  const save = await app.send(outlinePath, 'PUT', outline);
+  assert.equal(save.status, 200);
+  const saved = await save.json();
+  assert.equal(JSON.parse(await readFile(saved.path)).title, outline.title);
+  assert.equal((await app.send(outlinePath, 'PUT', outline)).status, 409);
+  const skill = { name: '研究発表', markdown: '---\nname: 研究発表\n---\n根拠を確認する。' };
+  const createdSkill = await app.send('/api/skills', 'POST', skill);
+  assert.equal(createdSkill.status, 201);
+  const skillPath = '/api/skills/' + (await createdSkill.json()).id;
+  assert.equal((await app.send('/api/slide-defaults', 'PUT', { font: 'noto-sans-jp' })).status, 200);
+  await app.restart();
+  assert.equal((await (await app.get(outlinePath)).json()).pages[0].title, '背景');
+  assert.equal((await (await app.get(skillPath)).json()).markdown, skill.markdown);
+  assert.deepEqual(await (await app.get('/api/slide-defaults')).json(), { font: 'noto-sans-jp' });
+  assert.equal((await app.send(outlinePath, 'DELETE')).status, 200);
+  assert.equal((await app.send(skillPath, 'DELETE')).status, 200);
+});
+
+test('server rejects non-local origins and no longer exposes cloud routes', async t => {
+  const app = await harness(t);
+  assert.equal((await app.get('/api/decks', { origin: 'https://other.example' })).status, 403);
+  assert.equal((await app.get('/api/decks', { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await app.send('/api/slide-defaults', 'PUT', { font: 'noto-sans-jp' }, 'https://other.example')).status, 403);
+  assert.equal((await app.get('/api/session')).status, 404);
+  assert.equal((await app.get('/api/mcp-tokens')).status, 404);
+  assert.equal((await app.get('/mcp')).status, 404);
+});
+
+test('original links, project assets, scoped writes and undo work on the source file', async t => {
+  const app = await harness(t);
+  const sourceDir = join(app.project, '検証資料');
+  await mkdir(sourceDir);
+  const outside = join(app.directory, 'outside.css');
+  await writeFile(outside, 'html{color:red}');
+  await symlink(outside, join(sourceDir, 'outside.css'));
+  await writeFile(join(sourceDir, 'theme.css'), 'html{color:purple}');
+  const path = join(sourceDir, 'deck.html');
+  const head = "<!doctype html>\n<HTML lang='ja'><head><link href='theme.css' rel='stylesheet'></head><body><main class=deck>";
+  const first = "<section class='slide'><div class=ttl>先頭</div><section><div>入れ子</div></section></section>";
+  const second = "<section class='slide'><div class=ttl>次のページ</div></section>";
+  const tail = '<!--末尾--></main></body></HTML>';
+  const source = head + first + '\n<!--境界-->\n' + second + tail;
+  await writeFile(path, source);
+  const list = await (await app.get('/api/source-files')).json();
+  assert.equal(list.decks.length, 1);
+  assert.equal(list.decks[0].count, 2);
+  const oldList = await (await app.get('/list')).json();
+  assert.equal(oldList[0].n, 2);
+  assert.equal(await (await app.get('/ping')).text(), 'storyboard');
+  const rel = '検証資料/deck.html';
+  const params = '?' + new URLSearchParams({ w: rel });
+  const original = await (await app.get('/api/source-file' + params)).json();
+  assert.equal(original.path, path);
+  const sourceUrl = '/api/decks/' + original.id;
+  const asset = new URL('theme.css', 'http://localhost' + original.source).pathname;
+  assert.equal(await (await app.get(asset)).text(), 'html{color:purple}');
+  assert.equal((await app.get(asset.replace('theme.css', 'outside.css'))).status, 404);
+  assert.equal((await app.get('/api/source-file?f=' + encodeURIComponent(outside))).status, 404);
+  assert.equal((await app.send(sourceUrl, 'DELETE')).status, 404);
+  const changed = first.replace('先頭', '変更済み') + second;
+  const saved = await (await app.send(sourceUrl, 'PUT', { html: changed, revision: original.revision })).json();
+  assert.equal(saved.canUndo, true);
+  assert.equal(await readFile(path, 'utf8'), source.replace('先頭', '変更済み'));
+  const legacy = await (await app.get('/deck' + params)).json();
+  assert.equal(legacy.mtime, saved.revision);
+  const oldMove = await app.send('/deck/op' + params, 'POST', { op: 'move', i: 1, j: 0, n: 2, mtime: legacy.mtime });
+  assert.equal(oldMove.status, 200);
+  const moved = await oldMove.json();
+  assert.match(moved.html, /次のページ[\s\S]*変更済み/);
+  const undo = sourceUrl + '/undo';
+  const reverted = await (await app.send(undo, 'POST', { revision: moved.mtime })).json();
+  assert.match(reverted.html, /変更済み[\s\S]*次のページ/);
+  assert.equal((await app.send(undo, 'POST', { revision: reverted.revision })).status, 200);
+  assert.equal(await readFile(path, 'utf8'), source);
+  await writeFile(path, source.replace('先頭', 'CLIの変更'));
+  assert.equal((await app.send(sourceUrl, 'PUT', { html: changed, revision: reverted.revision })).status, 409);
+});
+
+test('embedded STORYBOARD JSON stays editable by the old and new interfaces', async t => {
+  const app = await harness(t);
+  const path = join(app.project, '骨子.html');
+  const meta = { id: 'sb123', title: '発表', client: '研究室', date: '2027/01/01', purpose: '目的' };
+  const pages = [{ id: 'p000', layout: 'cover' }, { id: 'p001', layout: 'body',
+    title: 'はじめに', message: '主張', content: '中身', memo: '手元のメモ' }];
+  const head = '<!doctype html><title>骨子</title><script type="application/json" id="sb-data">';
+  const tail = '</script><!--既存のファイル構造-->';
+  const original = head + JSON.stringify({ meta, pages, rev: 1 }) + tail;
+  await writeFile(path, original);
+  const loaded = await (await app.get('/api/source-file?f=' + encodeURIComponent(path))).json();
+  assert.equal(loaded.count, 2);
+  assert.match(loaded.html, /はじめに/);
+  const route = '/api/decks/' + loaded.id;
+  const update = await app.send(route, 'PUT', { html: loaded.html.replace('はじめに', '検証結果'), revision: loaded.revision });
+  assert.equal(update.status, 200);
+  const changed = await readFile(path, 'utf8');
+  const data = JSON.parse(changed.slice(head.length, -tail.length));
+  assert.equal(data.meta.purpose, meta.purpose);
+  assert.equal(data.pages[1].title, '検証結果');
+  assert.equal(data.pages[1].memo, '手元のメモ');
+  assert.ok(changed.startsWith(head) && changed.endsWith(tail));
+  const oldSave = await app.send('/save?' + new URLSearchParams({ f: path }), 'POST',
+    { base: data.rev, data: { meta, pages } });
+  assert.equal(oldSave.status, 200);
+  const saved = await (await app.get(route)).json();
+  assert.match(saved.html, /はじめに/);
+  await app.send(route + '/undo', 'POST', { revision: saved.revision });
+  assert.equal(await readFile(path, 'utf8'), changed);
+});

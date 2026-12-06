@@ -6,44 +6,40 @@
 <title>ストーリーボード</title>
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/skills.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
 <main>
-  <section class="storyboard login-view" id="login">
-    <header class="bar">
-      <a class="nm" href="/">STORYBOARD</a>
-      <h1 class="dt">ログイン</h1>
-    </header>
-    <div class="stage">
-      <div class="ls login-box">
-        <p>Googleでログインして、HTMLスライドを編集する。</p>
-        <div id="google-button"></div>
-        <a class="lb policy-link" href="/privacy.html">プライバシーポリシー</a>
-      </div>
-    </div>
-  </section>
-  <section id="workspace" class="storyboard storyboard-home" hidden>
+  <section id="workspace" class="storyboard storyboard-home">
     <div class="bar home-bar">
       <a class="nm" href="/">STORYBOARD</a>
       <h1 class="dt">資料を選ぶ</h1>
       <span class="sp"></span>
-      <input class="fl" id="draft-search" type="search" placeholder="資料名で絞り込む" aria-label="資料名で絞り込む" autocomplete="off">
+      <input class="fl" id="draft-search" type="search" placeholder="資料名・フォルダ名・HTMLのパス" aria-label="資料名・フォルダ名・HTMLのパス" autocomplete="off" disabled>
       <div class="board-tools" aria-label="資料を開く">
-        <label class="ib file-button" title="HTMLを開く"><span class="icon icon-folder-open" aria-hidden="true"></span><span class="sr-only">HTMLを開く</span><input id="html-file" type="file" accept=".html,.htm,text/html"></label>
-        <button class="ib" id="open-templates" type="button" aria-label="テンプレートを選ぶ" title="テンプレートを選ぶ"><span class="icon icon-presentation" aria-hidden="true"></span></button>
+        <label class="ib file-button" title="HTML・PowerPoint・PDFを開く"><span class="icon icon-folder-open" aria-hidden="true"></span><span class="sr-only">HTML・PowerPoint・PDFを開く</span><input id="html-file" type="file" accept=".html,.htm,.pptx,.pdf,text/html,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/pdf"></label>
+        <button class="ib" id="open-templates" type="button" aria-label="テンプレートを選ぶ" title="テンプレートを選ぶ"><span class="icon icon-plus" aria-hidden="true"></span></button>
       </div>
-      <button class="ib" id="home-skills" type="button" aria-label="マイスキル" title="マイスキル"><span class="icon icon-book-open-text" aria-hidden="true"></span></button>
-      <div class="account" id="account" hidden>
-        <span id="email"></span>
-        <button class="ib" id="logout" type="button" aria-label="ログアウト" title="ログアウト"><span class="icon icon-log-out" aria-hidden="true"></span></button>
-      </div>
+      <button class="ib" id="open-defaults" type="button" aria-label="設定" title="設定" aria-haspopup="dialog"><span class="icon icon-settings" aria-hidden="true"></span></button>
     </div>
     <div class="stage">
+      <section class="start-outline" aria-labelledby="start-title">
+        <div>
+          <h2 id="start-title">新しい資料</h2>
+
+        </div>
+        <button class="primary action-link" id="open-outline" type="button" disabled>骨子をつくる <span class="icon icon-arrow-right" aria-hidden="true"></span></button>
+      </section>
+      <section class="outline-list" aria-labelledby="outline-list-title">
+        <h2 id="outline-list-title">保存した骨子</h2>
+        <div id="outline-drafts" class="ls" aria-live="polite"></div>
+      </section>
+      <p id="source-folder" class="lb" hidden></p>
       <div id="drafts" class="ls" aria-label="マイ資料"></div>
     </div>
     <dialog id="template-dialog" aria-labelledby="templates-title">
-      <div class="ai-heading">
+      <div class="template-heading">
         <h2 id="templates-title">テンプレートを選ぶ</h2>
         <button class="ib" id="close-templates" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
       </div>
@@ -57,23 +53,27 @@
       <span class="sp"></span>
       <span class="st" id="deck-state" role="status"></span>
       <div class="board-tools" aria-label="資料の操作">
+        <button class="btn slide-view-button" id="open-slide-view" type="button" aria-label="スライド表示" title="スライド表示" aria-haspopup="dialog"><span class="icon icon-presentation" aria-hidden="true"></span><span>スライド表示</span></button>
         <label class="ib file-button" title="素材フォルダを追加"><span class="icon icon-folder-plus" aria-hidden="true"></span><span class="sr-only">素材フォルダを追加</span><input id="asset-folder" type="file" webkitdirectory multiple></label>
-        <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存"><span class="icon icon-save" aria-hidden="true"></span></button>
-        <button class="ib" id="export" aria-label="HTMLを書き出す" title="HTMLを書き出す"><span class="icon icon-download" aria-hidden="true"></span></button>
-        <button class="ib" id="open-ai" aria-label="AIで文章を整える" title="AIで文章を整える"><span class="icon icon-sparkles" aria-hidden="true"></span></button>
+        <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存（⌘S / Ctrl+S）" aria-keyshortcuts="Meta+S Control+S"><span class="icon icon-save" aria-hidden="true"></span></button>
+        <button class="ib" id="undo-page-action" type="button" aria-label="編集を元に戻す" title="編集を元に戻す（⌘Z / Ctrl+Z）" aria-keyshortcuts="Meta+Z Control+Z" disabled><span class="icon icon-undo-2" aria-hidden="true"></span></button>
+        <button class="ib" id="copy-deck-path" type="button" aria-label="HTMLのパスをコピー" title="HTMLのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
+        <button class="ib" id="reload-deck" type="button" aria-label="HTMLを開き直す" title="HTMLを開き直す" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
+        <button class="ib" id="export" aria-label="資料を書き出す" title="資料を書き出す" aria-haspopup="dialog"><span class="icon icon-download" aria-hidden="true"></span></button>
       </div>
-      <div class="seg mode-controls" aria-label="表示形式">
-        <button id="view-grid" aria-label="一覧" title="一覧"><span class="icon icon-layout-grid" aria-hidden="true"></span></button>
-        <button id="view-one" aria-label="1枚" title="1枚"><span class="icon icon-square" aria-hidden="true"></span></button>
-      </div>
-      <div id="density" class="seg mode-controls" aria-label="表示サイズ">
+      <div class="seg mode-controls" role="group" aria-label="表示サイズ">
         <button id="grow" aria-label="大きく表示" title="大きく表示"><span class="icon icon-plus" aria-hidden="true"></span></button>
         <button id="shrink" aria-label="小さく表示" title="小さく表示"><span class="icon icon-minus" aria-hidden="true"></span></button>
+      </div>
+      <div class="seg mode-controls view-switch" role="group" aria-label="表示形式">
+        <button id="view-grid" aria-label="一覧" title="一覧" aria-pressed="true"><span class="icon icon-layout-grid" aria-hidden="true"></span></button>
+        <button id="view-one" aria-label="1枚" title="1枚" aria-pressed="false"><span class="icon icon-square" aria-hidden="true"></span></button>
       </div>
       <button class="ib" id="open-panel" aria-label="メッセージラインを開く" title="メッセージラインを開く" hidden><span class="icon icon-panel-right-open" aria-hidden="true"></span></button>
     </div>
     <div class="main">
       <div class="stage" id="stage">
+        <button class="btn" id="add-first-page" type="button" hidden><span class="icon icon-plus" aria-hidden="true"></span>ページを追加</button>
         <div id="slides" class="grid" aria-label="スライド一覧"></div>
         <nav id="page-navigation" class="nav" aria-label="ページ移動" hidden>
           <button class="ib" id="previous" aria-label="前のページ" title="前のページ"><span class="icon icon-arrow-left" aria-hidden="true"></span></button>
@@ -86,72 +86,129 @@
           <h2>メッセージライン</h2>
           <button class="ib" id="close-panel" aria-label="メッセージラインを閉じる" title="メッセージラインを閉じる"><span class="icon icon-panel-right-close" aria-hidden="true"></span></button>
         </div>
-        <p class="hint">タイトルとメッセージを順に読んで、話の筋を確認する。</p>
         <div id="messages"></div>
       </aside>
     </div>
-    <dialog id="ai-dialog" aria-labelledby="ai-heading">
-      <form id="ai-form" class="ai">
-        <div class="ai-heading">
-          <h2 id="ai-heading">AIで文章を整える</h2>
-          <button type="button" class="ib" id="close-ai" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
-        </div>
-        <p id="ai-target" class="note"></p>
-        <label for="instruction">AIへの指示</label>
-        <textarea id="instruction" rows="3" maxlength="2000" required placeholder="例　専門用語を減らして、誰でも読める一文に"></textarea>
-        <div class="skill-picker">
-          <label for="active-skill">使うスキル</label>
-          <select id="active-skill"><option value="">スキルを使わない</option></select>
-          <button class="ib" id="editor-skills" type="button" aria-label="マイスキル" title="マイスキル"><span class="icon icon-book-open-text" aria-hidden="true"></span></button>
-        </div>
-        <p class="note">選択中のページの文章と指示、選んだスキルをAIに送ります。</p>
-        <button id="ai-submit" type="submit" class="btn"><span class="icon icon-sparkles" aria-hidden="true"></span> AIに修正を依頼</button>
-        <div id="proposal" hidden></div>
-      </form>
+    <dialog id="slide-view-dialog" aria-labelledby="slide-view-title">
+      <header class="flow-heading">
+        <h2 id="slide-view-title">スライド表示</h2>
+        <button type="button" class="icon-control" id="close-slide-view" aria-label="編集に戻る" title="編集に戻る"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="slide-view-body">
+        <p id="slide-view-status" class="note" role="status"></p>
+        <iframe id="slide-view-frame" title="スライド資料の閲覧" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
+      </div>
+    </dialog>
+    <dialog id="export-dialog" aria-labelledby="export-heading">
+      <header class="flow-heading">
+        <h2 id="export-heading">書き出し形式を選ぶ</h2>
+        <button type="button" class="icon-control" id="close-export" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </header>
+      <div class="export-formats">
+        <button type="button" data-export-format="html">HTML</button>
+        <button type="button" data-export-format="pptx">PowerPoint (.pptx)</button>
+        <button type="button" data-export-format="pdf">PDF</button>
+      </div>
+      <p id="export-status" class="note" role="status"></p>
     </dialog>
   </section>
+  <dialog id="outline-dialog" class="app-dialog" aria-labelledby="outline-title">
+    <header class="flow-heading">
+      <h2 id="outline-title">骨子をつくる</h2>
+      <div class="outline-toolbar">
+        <p id="outline-save-status" class="note" role="status"></p>
+        <button id="retry-outline-save" type="button" hidden></button>
+        <button id="copy-outline-path" type="button" class="icon-control" aria-label="骨子ファイルのパスをコピー" title="骨子ファイルのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
+        <button id="reset-outline" type="button" class="icon-control" aria-label="新しい骨子" title="新しい骨子" hidden><span class="icon icon-plus" aria-hidden="true"></span></button>
+        <button class="icon-control" id="close-outline" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <div class="outline-workbench">
+      <section class="outline-notes">
+        <label for="outline-name">資料名</label>
+        <input id="outline-name" maxlength="100" placeholder="例　研究進捗の共有">
+        <label for="outline-input">メモ</label>
+        <textarea id="outline-input" rows="5" maxlength="1200"></textarea>
+        <details id="outline-history-panel" hidden>
+          <summary>過去のやりとり</summary>
+          <div id="outline-history"></div>
+        </details>
+        <p id="outline-status" class="note" role="status"></p>
+      </section>
+      <section class="outline-preview" aria-labelledby="outline-preview-title">
+        <div class="workbench-heading">
+          <h3 id="outline-preview-title">ページ</h3>
+          <button class="icon-control" id="add-outline-page" type="button" aria-label="ページを追加" title="ページを追加"><span class="icon icon-plus" aria-hidden="true"></span></button>
+          <button class="primary action-link workbench-action" id="outline-open-board" type="button" disabled>骨子をボードで開く <span class="icon icon-arrow-right" aria-hidden="true"></span></button>
+        </div>
+        <div id="outline-pages"></div>
+        <button id="undo-outline-page" type="button" class="quiet action-link" hidden><span class="icon icon-undo-2" aria-hidden="true"></span>ページの削除を元に戻す</button>
+        <div id="outline-template-choice" hidden>
+          <label for="outline-template">テンプレート</label>
+          <div class="select-control">
+            <select id="outline-template"></select>
+            <span class="icon icon-chevron-down" aria-hidden="true"></span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
   <dialog id="skills-dialog" aria-labelledby="skills-title">
     <header class="skills-bar">
       <h2 id="skills-title">マイスキル</h2>
-      <button class="skill-icon" id="close-skills" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+      <button class="icon-control" id="close-skills" type="button" aria-label="閉じる" autofocus><span class="icon icon-x" aria-hidden="true"></span></button>
     </header>
     <div class="skill-layout">
-      <aside class="skill-sidebar" aria-label="保存したスキル">
-        <div class="skill-actions">
-          <button id="new-skill" type="button"><span class="icon icon-plus" aria-hidden="true"></span> 追加</button>
-          <label class="button file-button"><span class="icon icon-folder-open" aria-hidden="true"></span> Markdownを読み込む<input id="skill-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"></label>
+      <aside class="skill-sidebar" aria-labelledby="skill-list-title">
+        <div class="skill-sidebar-heading">
+          <h3 id="skill-list-title">保存したスキル</h3>
+          <button class="icon-control" id="new-skill" type="button" aria-label="新規作成" title="新規作成"><span class="icon icon-plus" aria-hidden="true"></span></button>
         </div>
         <div id="skill-list"></div>
+        <label class="button file-button skill-import"><span class="icon icon-folder-open" aria-hidden="true"></span> SKILL.mdを読み込む<input id="skill-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"></label>
       </aside>
       <div class="skill-editor">
-        <form id="skill-form">
-          <label for="skill-name">スキル名</label>
-          <input id="skill-name" maxlength="80" required>
-          <label for="skill-markdown">Markdown</label>
-          <textarea id="skill-markdown" rows="9" maxlength="12000" spellcheck="false" required></textarea>
-          <div class="skill-actions">
-            <button class="primary" id="save-skill" type="submit"><span class="icon icon-save" aria-hidden="true"></span> スキルを保存</button>
-            <button class="skill-icon" id="delete-skill" type="button" aria-label="スキルを削除" title="スキルを削除" hidden><span class="icon icon-trash-2" aria-hidden="true"></span></button>
-          </div>
-        </form>
-        <div class="skill-ai">
-          <label for="skill-instruction">スキルの修正指示</label>
-          <textarea id="skill-instruction" rows="2" maxlength="2000" placeholder="例　見出しは観測事実から始めるルールを足して"></textarea>
-          <button id="request-skill-change" type="button"><span class="icon icon-sparkles" aria-hidden="true"></span> AIにスキル修正を依頼</button>
+        <p id="skill-state" class="skill-state">スキルを選ぶと、内容の確認や編集ができます。</p>
+        <div id="skill-editing" hidden>
+          <h3 id="skill-editor-title">スキルを編集</h3>
+          <form id="skill-form">
+            <label for="skill-name">スキル名</label>
+            <input id="skill-name" maxlength="80" placeholder="例　研究発表の推敲" required>
+            <label for="skill-description">説明</label>
+            <textarea id="skill-description" rows="2" maxlength="12000" placeholder="例　主張と根拠が伝わるよう、発表資料を整える"></textarea>
+            <label for="skill-markdown">指示本文 <span class="skill-field-note">Markdown</span></label>
+            <textarea id="skill-markdown" aria-label="Markdown" rows="7" maxlength="12000" spellcheck="false" placeholder="例　見出しには結論を一文で書く。" required></textarea>
+            <div class="skill-actions">
+              <button class="primary" id="save-skill" type="submit"><span class="icon icon-save" aria-hidden="true"></span> スキルを保存</button>
+              <button id="export-skill" type="button"><span class="icon icon-download" aria-hidden="true"></span> SKILL.mdを書き出す</button>
+              <button class="quiet skill-delete" id="delete-skill" type="button" aria-label="スキルを削除" hidden><span class="icon icon-trash-2" aria-hidden="true"></span> 削除</button>
+            </div>
+          </form>
         </div>
-        <p id="skill-status" class="note" role="status" aria-live="polite"></p>
-        <div id="skill-proposal" hidden>
-          <div class="skill-comparison">
-            <label>変更前<textarea id="skill-original" readonly rows="8"></textarea></label>
-            <label>AIの修正案<textarea id="skill-revision" readonly rows="8"></textarea></label>
-          </div>
-          <div class="skill-actions">
-            <button class="primary" id="apply-skill-change" type="button">修正案を適用</button>
-            <button id="dismiss-skill-change" type="button">取り消す</button>
-          </div>
-        </div>
+        <p id="skill-status" class="note skill-status" role="status" aria-live="polite"></p>
       </div>
     </div>
+  </dialog>
+  <dialog id="defaults-dialog" class="app-dialog" aria-labelledby="defaults-title">
+    <header class="flow-heading">
+      <h2 id="defaults-title">設定</h2>
+      <button class="icon-control" id="close-defaults" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+    </header>
+    <form id="defaults-form" hidden>
+      <div class="defaults-field">
+        <label for="default-font">新しい資料のフォント</label>
+        <div class="select-control">
+          <select id="default-font"></select>
+          <span class="icon icon-chevron-down" aria-hidden="true"></span>
+        </div>
+      </div>
+      <button class="primary action-link" id="save-defaults" type="submit"><span class="icon icon-save" aria-hidden="true"></span>既定を保存</button>
+    </form>
+    <p id="defaults-status" class="note" role="status"></p>
+    <button id="reload-defaults" type="button" hidden>設定を再読み込み</button>
+    <nav class="settings-links" aria-label="その他の設定">
+      <button id="home-skills" type="button" aria-label="マイスキル" aria-haspopup="dialog"><span class="icon icon-book-open-text" aria-hidden="true"></span><span>マイスキル</span><span class="icon icon-chevron-right settings-chevron" aria-hidden="true"></span></button>
+    </nav>
   </dialog>
 </main>
 <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>

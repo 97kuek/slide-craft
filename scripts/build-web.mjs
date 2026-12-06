@@ -1,6 +1,8 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildPowerPoint } from './build-pptx.mjs';
+import { buildSlideFormats } from './build-slide-formats.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const output = join(root, 'dist');
@@ -11,10 +13,10 @@ async function files(directory) {
 }
 
 const boardIcons = [
-  'arrow-left', 'arrow-right', 'book-open-text', 'chevron-left', 'chevron-right', 'copy',
+  'arrow-left', 'arrow-right', 'book-open-text', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'copy',
   'download', 'folder-open', 'folder-plus', 'grip-vertical', 'layout-grid',
-  'log-out', 'maximize-2', 'minimize-2', 'minus', 'panel-right-close',
-  'panel-right-open', 'plus', 'presentation', 'save', 'sparkles', 'square',
+  'maximize-2', 'minimize-2', 'minus', 'panel-right-close',
+  'panel-right-open', 'plus', 'presentation', 'refresh-cw', 'save', 'settings', 'square',
   'trash-2', 'undo-2', 'x',
 ];
 
@@ -29,10 +31,24 @@ async function buildBoardAssets() {
   await writeFile(join(output, 'board.css'), '@scope (.storyboard) {\n' + originalStyles + '}\n' + iconStyles);
 }
 
+async function buildSlideFonts() {
+  const font = join(root, 'node_modules', '@fontsource-variable', 'noto-sans-jp');
+  const destination = join(output, 'fonts', 'noto-sans-jp');
+  await mkdir(destination, { recursive: true });
+  const css = await readFile(join(font, 'index.css'), 'utf8');
+  const license = await readFile(join(font, 'LICENSE'), 'utf8');
+  await Promise.all([
+    cp(join(font, 'files'), join(destination, 'files'), { recursive: true }),
+    cp(join(font, 'LICENSE'), join(destination, 'LICENSE')),
+    writeFile(join(destination, 'index.css'), '/*\n' + license + '\n*/\n' + css.replaceAll("'Noto Sans JP Variable'", "'Noto Sans JP'")),
+  ]);
+}
+
 export async function build() {
   await rm(output, { recursive: true, force: true });
   await cp(join(root, 'web/public'), output, { recursive: true });
   await buildBoardAssets();
+  await Promise.all([buildPowerPoint(root, output), buildSlideFormats(root, output), buildSlideFonts()]);
   const templates = [];
   const library = join(root, 'slide-kit');
   const entries = await readdir(library, { withFileTypes: true });

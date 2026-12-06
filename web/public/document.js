@@ -1,16 +1,28 @@
 const maxHtmlSize = 12 * 1024 * 1024;
+export const outlineTitleClasses = ['ttl', 'big', 'tm', 'st'];
+const trackedText = new WeakSet();
+const outlineTitleSelector = outlineTitleClasses.map(name => '.' + name).join(', ');
 
-export function openDocument(html) {
-  if (!html || html.length > maxHtmlSize) throw new Error('読み込めるHTMLは12 MBまでです。');
+export function openDocument(html, { direct = false } = {}) {
+  if (!html || (!direct && html.length > maxHtmlSize)) throw new Error('読み込めるHTMLは12 MBまでです。');
   const document = new DOMParser().parseFromString(html, 'text/html');
   const slides = [...document.querySelectorAll('section.slide')].filter(section => !section.parentElement.closest('section.slide'));
-  if (!slides.length || !slides.every(section => section.parentElement === slides[0].parentElement)) {
+  const comments = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
+  let anchor = null;
+  while (comments.nextNode()) {
+    if (comments.currentNode.nodeValue.trim() === 'slide-craft:slides') {
+      anchor = comments.currentNode;
+      break;
+    }
+  }
+  if (!slides.length && !anchor) throw new Error('編集できるスライドが見つかりません。');
+  if (!direct && !slides.every(section => section.parentElement === slides[0].parentElement)) {
     throw new Error('同じ親要素の中に section.slide が並んだHTMLを選んでください。');
   }
-  return { document, slides };
+  return { document, slides, anchor };
 }
 
-function editableText(element, ignored) {
+export function editableText(element, ignored) {
   const texts = [];
   const walk = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
@@ -41,20 +53,21 @@ export function slideFields(slide) {
     const field = editableText(element, ignored);
     fields.push({ id, label, element, read: () => field.value, write: field.set });
   };
-  add(slide.querySelector('.ttl, .big, .tm, .st'), 'title', 'タイトル', '.sec, script, style');
+  add(slide.querySelector(outlineTitleSelector), 'title', 'タイトル', '.sec, script, style');
   add(slide.querySelector('.lead'), 'message', 'メッセージ');
   add(slide.querySelector('.to'), 'recipient', '宛先');
   add(slide.querySelector('.dt, .td'), 'date', '日付');
-  const body = slide.querySelector('.body');
-  if (!body) return fields;
-  const placeholder = body.querySelector('.sb-ph');
-  if (placeholder) add(placeholder, 'placeholder', '中身の案');
-  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  add(slide.querySelector('.sb-ph'), 'placeholder', '中身の案');
+  const allocated = fields.map(field => field.element);
+  const walker = slide.ownerDocument.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
   let number = 0;
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (!node.textContent.trim() || node.parentElement.closest('.sb-ph, script, style, template, title')) continue;
+    if (node.parentElement.closest('.pptx-equation, script, base, style, link, template, title, iframe, object, embed, form, input, video, audio, [ping], animate, set')) continue;
+    if (allocated.some(element => element.contains(node))) continue;
     number++;
+    if (!node.textContent.trim() && !trackedText.has(node)) continue;
+    trackedText.add(node);
     fields.push({
       id: 'text-' + number, label: '本文 ' + number, element: node.parentElement, node,
       read: () => node.textContent.trim(),
@@ -69,21 +82,32 @@ export function applyPageAction(deck, index, action, target) {
   if (action === 'add') {
     const blank = deck.document.createElement('section');
     blank.className = 'slide';
+    if (deck.legacy) blank.dataset.legacyId = crypto.randomUUID();
     blank.innerHTML = '<div class="ttl">新しいスライド</div><div class="lead"></div><div class="body"><div class="sb-ph"></div></div><div class="foot"></div>';
-    slide.after(blank);
-    deck.slides.splice(index + 1, 0, blank);
-    return index + 1;
+    if (slide) slide.after(blank);
+    else deck.anchor.before(blank);
+    const position = slide ? index + 1 : 0;
+    deck.slides.splice(position, 0, blank);
+    return position;
   }
   if (action === 'duplicate') {
     const copy = slide.cloneNode(true);
+    if (copy.dataset.legacyId) {
+      copy.dataset.legacyOrigin = copy.dataset.legacyId;
+      copy.dataset.legacyId = crypto.randomUUID();
+    }
     slide.after(copy);
     deck.slides.splice(index + 1, 0, copy);
     return index + 1;
   }
-  if (action === 'remove' && deck.slides.length > 1) {
+  if (action === 'remove') {
+    if (deck.slides.length === 1 && !deck.anchor) {
+      deck.anchor = deck.document.createComment(' slide-craft:slides ');
+      slide.after(deck.anchor);
+    }
     slide.remove();
     deck.slides.splice(index, 1);
-    return Math.min(index, deck.slides.length - 1);
+    return Math.max(0, Math.min(index, deck.slides.length - 1));
   }
   const next = action === 'move' ? target : index + (action === 'up' ? -1 : action === 'down' ? 1 : 0);
   if (next !== index && deck.slides[next]) {
@@ -101,20 +125,11 @@ export function serialize(document) {
   return doctype + '\n' + document.documentElement.outerHTML;
 }
 
-export function previewFrame(document, index) {
+function safePreviewDocument(document) {
   const safe = document.cloneNode(true);
-  const slides = [...safe.querySelectorAll('section.slide')].filter(section => !section.parentElement.closest('section.slide'));
-  const activeSlide = slides[index];
   for (const node of safe.querySelectorAll('[data-storyboard-field], [contenteditable]')) {
     node.removeAttribute('data-storyboard-field');
     node.removeAttribute('contenteditable');
-  }
-  const areas = new Set();
-  for (const field of slideFields(activeSlide)) {
-    const element = field.element;
-    if (areas.has(element) || (field.node && element.childNodes.length !== 1)) continue;
-    areas.add(element);
-    element.dataset.storyboardField = field.id;
   }
   safe.querySelectorAll('script, base, link, meta[http-equiv], iframe, object, embed, form, input, video, audio, [ping], animate, set').forEach(node => node.remove());
   safe.querySelectorAll('a, area').forEach(node => {
@@ -124,25 +139,63 @@ export function previewFrame(document, index) {
   safe.querySelectorAll('*').forEach(node => {
     for (const { name } of [...node.attributes]) if (/^on/i.test(name)) node.removeAttribute(name);
   });
-  // Keep the original layout wrappers, but never include other slides.
-  slides.forEach((section, position) => { if (position !== index) section.remove(); });
   const policy = safe.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'";
+  policy.content = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data: " +
+    new URL('/fonts/noto-sans-jp/files/', location.origin).href + "; base-uri 'none'; form-action 'none'";
   safe.head.prepend(policy);
+  return safe;
+}
+
+export function presentationFrame(document) {
+  const safe = safePreviewDocument(document);
+  for (const slide of safe.querySelectorAll('section.slide')) {
+    if (!slide.parentElement.closest('section.slide')) slide.setAttribute('data-slide-view-page', '');
+  }
+  const layout = safe.createElement('style');
+  layout.textContent = `html,body{margin:0!important;background:#e9e6ee!important}
+body{padding:16px}
+.deck{padding:0!important;gap:0!important}
+section[data-slide-view-page]{margin:0 auto 16px!important;zoom:min(1,calc((100vw - 32px) / 1280px))!important}`;
+  safe.head.append(layout);
+  return serialize(safe);
+}
+
+export function previewFrame(document, index, { editing = true } = {}) {
+  const safe = safePreviewDocument(document);
+  const slides = [...safe.querySelectorAll('section.slide')].filter(section => !section.parentElement.closest('section.slide'));
+  const activeSlide = slides[index];
+  const areas = new Set();
+  for (const field of slideFields(activeSlide)) {
+    const element = field.element;
+    if (field.node && element.childNodes.length !== 1) {
+      if (element.closest('svg') && !element.closest('foreignObject')) continue;
+      const part = safe.createElement('span');
+      field.node.replaceWith(part);
+      part.append(field.node);
+      part.dataset.storyboardField = field.id;
+      continue;
+    }
+    if (areas.has(element)) continue;
+    areas.add(element);
+    element.dataset.storyboardField = field.id;
+  }
+  slides.forEach((section, position) => { if (position !== index) section.remove(); });
   const layout = safe.createElement('style');
   layout.textContent = `html,body{margin:0!important;width:1280px;height:720px;overflow:hidden!important;background:white}
 .deck{display:block!important;margin:0!important;padding:0!important}
 section.slide{margin:0!important;box-shadow:none!important;zoom:1!important}
 [contenteditable]{outline:0;cursor:text}
 [contenteditable]:hover{box-shadow:0 0 0 2px rgba(174,163,225,.55)}
-[contenteditable]:focus{box-shadow:0 0 0 3px #aea3e1}
+[contenteditable]:focus{outline:1px solid #aea3e1;outline-offset:2px}
+html[data-pointer] [contenteditable]:focus{outline:none;box-shadow:none}
 [data-storyboard-field]:is(text,tspan){cursor:text}
 svg.wire{pointer-events:none}
+${editing ? `
 .ttl:empty::before{content:"タイトル";opacity:.35}
 .lead:empty::before{content:"このページで伝えることを1文で";opacity:.35}
 .sb-ph:empty::before{content:"中身のイメージ";opacity:.45}
-.sb-svg-input{position:fixed;z-index:99;border:2px solid #7b4df0;border-radius:5px;background:white;color:#1a1a1a;padding:3px 7px;text-align:center}
+.sb-svg-input{position:fixed;z-index:99;border:2px solid #7b4df0;border-radius:5px;background:white;color:#1a1a1a;padding:3px 7px;text-align:center}` : ''}
 .deck{counter-reset:pg ${slides.slice(0, index).filter(section => !section.classList.contains('memo-page')).length}!important}`;
   safe.head.append(layout);
   return serialize(safe);

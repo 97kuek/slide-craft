@@ -1,4 +1,4 @@
-import { applyPageAction, previewFrame, slideFields } from './document.js';
+import { applyPageAction, editableText, previewFrame, slideFields } from './document.js';
 
 const $ = id => document.getElementById(id);
 const memo = slide => slide.classList.contains('memo-page');
@@ -32,11 +32,13 @@ function preferences() {
   }
 }
 
-export function createBoard({ getDeck, onChange, inform }) {
+export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform, saveShortcut }) {
   const ui = preferences();
   const cards = $('slides');
   const stage = $('stage');
   const messages = $('messages');
+  const cardBySlide = new Map();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let current = 0;
   let version = 0;
   let zoomed = null;
@@ -44,7 +46,25 @@ export function createBoard({ getDeck, onChange, inform }) {
   let placeholder;
   let dragging = null;
   let dropTarget = null;
-  let undo = null;
+  const history = [];
+  const undoPage = $('undo-page-action');
+  let lastText;
+
+  function syncUndo() {
+    const active = getDeck();
+    undoPage.disabled = !active || active.undoing || (active.id ? !active.canUndo && !active.dirty : !history.length);
+  }
+
+  function remember(entry) {
+    history.push(entry);
+    if (history.length > 50) history.shift();
+  }
+
+  function clearHistory() {
+    history.length = 0;
+    lastText = null;
+    syncUndo();
+  }
   const measure = new ResizeObserver(entries => {
     for (const { target, contentRect } of entries) {
       target.style.setProperty('--s', (contentRect.width / 1280).toString());
@@ -71,6 +91,7 @@ export function createBoard({ getDeck, onChange, inform }) {
     const card = document.createElement('article');
     card.className = 'cd slide-card';
     card.dataset.index = index;
+    const position = () => Number(card.dataset.index);
     const bar = document.createElement('header');
     const handle = control('grip-vertical', 'ページを並べ替え（上下キーでも移動）', () => {}, 'hd');
     handle.draggable = true;
@@ -78,7 +99,7 @@ export function createBoard({ getDeck, onChange, inform }) {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();
       event.stopPropagation();
-      pageAction(index, event.key === 'ArrowUp' ? 'up' : 'down');
+      pageAction(position(), event.key === 'ArrowUp' ? 'up' : 'down');
       findCard(current)?.querySelector('.hd').focus();
     });
     const select = document.createElement('button');
@@ -90,15 +111,14 @@ export function createBoard({ getDeck, onChange, inform }) {
     const label = document.createElement('span');
     label.className = 'selector-title kd';
     select.append(number, label);
-    select.addEventListener('click', () => choose(index));
+    select.addEventListener('click', () => choose(position()));
     const spacer = document.createElement('span');
     spacer.className = 'x';
-    const zoom = control('maximize-2', 'スライドを拡大', () => toggleZoom(index));
+    const zoom = control('maximize-2', 'スライドを拡大', () => toggleZoom(position()));
     zoom.classList.add('zoom-control');
     zoom.append(icon('minimize-2'));
-    const duplicate = control('copy', 'ページを複製', () => pageAction(index, 'duplicate'));
-    const remove = control('trash-2', 'ページを削除', () => pageAction(index, 'remove'));
-    remove.disabled = getDeck().slides.length === 1;
+    const duplicate = control('copy', 'ページを複製', () => pageAction(position(), 'duplicate'));
+    const remove = control('trash-2', 'ページを削除', () => pageAction(position(), 'remove'), 'ib remove-slide');
     bar.append(handle, select, spacer, zoom, duplicate, remove);
 
     const viewport = document.createElement('div');
@@ -109,10 +129,10 @@ export function createBoard({ getDeck, onChange, inform }) {
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.referrerPolicy = 'no-referrer';
     frame.loading = 'lazy';
-    frame.addEventListener('load', () => setupFrame(frame, index));
+    frame.addEventListener('load', () => setupFrame(frame, card));
     viewport.append(frame);
-    viewport.addEventListener('click', () => choose(index));
-    const add = control('plus', 'この後ろにページを追加', () => pageAction(index, 'add'), 'ins');
+    viewport.addEventListener('click', () => choose(position()));
+    const add = control('plus', 'この後ろにページを追加', () => pageAction(position(), 'add'), 'ins');
     card.append(bar, viewport, add);
     cardLabel(card, slide, index);
     measure.observe(viewport);
@@ -176,7 +196,7 @@ export function createBoard({ getDeck, onChange, inform }) {
   }
 
   function findCard(index) {
-    return cards.querySelector('.cd[data-index="' + index + '"]');
+    return cards.querySelector('.slide-card[data-index="' + index + '"]');
   }
 
   function frameField(frame, id) {
@@ -185,6 +205,10 @@ export function createBoard({ getDeck, onChange, inform }) {
 
   function setFrameField(element, id, value) {
     if (!element) return;
+    if (element.closest('.pptx-import')) {
+      editableText(element, 'script, style').set(value);
+      return;
+    }
     if (id === 'title' && element.querySelector('.sec')) {
       const sectionLabel = element.querySelector('.sec');
       const opener = element.ownerDocument.createTextNode(value);
@@ -208,36 +232,55 @@ export function createBoard({ getDeck, onChange, inform }) {
     const slide = active?.slides[index];
     if (!slide) return;
     const field = slideFields(slide).find(item => item.id === id);
-    if (!field || field.read() === value.trim()) return;
+    if (!field || active.undoing || field.read() === value.trim()) return;
+    const time = performance.now();
+    if (lastText?.slide !== slide || time - lastText.time > 600) {
+      if (active.id && lastText?.slide !== slide) beforeChange();
+      if (!active.id) remember({ type: 'text', slide, copy: slide.cloneNode(true), selected: index });
+    }
+    lastText = { slide, time };
     field.write(value);
     const card = findCard(index);
     if (card) cardLabel(card, slide, index);
     const row = messages.querySelector('[data-message-for="' + index + '"]');
     const cell = row?.querySelector('[data-field="' + id + '"]');
     if (cell && cell !== source) cell.textContent = value;
-    if (row && section(slide) && id === 'title') {
-      row.textContent = [slide.querySelector('.no')?.textContent.trim(), value].filter(Boolean).join('　');
+    if (row && section(slide) && (id === 'title' || field.element.matches('.no'))) {
+      row.textContent = [slide.querySelector('.no')?.textContent.trim(), titleOf(slide)].filter(Boolean).join('　');
     }
     const visible = frameField(card?.querySelector('iframe'), id);
     if (visible && visible !== source) setFrameField(visible, id, value);
     onChange();
   }
 
-  function setupFrame(frame, index) {
+  function updateFrameNumber(card) {
+    const body = card.querySelector('iframe')?.contentDocument?.querySelector('.deck');
+    body?.style.setProperty('counter-reset', 'pg ' + card.dataset.pageOffset, 'important');
+  }
+
+  function setupFrame(frame, card) {
     const doc = frame.contentDocument;
     if (!doc?.querySelector('section.slide')) return;
-    doc.addEventListener('pointerdown', () => choose(index));
-    doc.addEventListener('focusin', () => choose(index));
+    const position = () => Number(card.dataset.index);
+    updateFrameNumber(card);
+    doc.addEventListener('pointerdown', () => {
+      doc.documentElement.dataset.pointer = '';
+      choose(position());
+    });
+    doc.addEventListener('keydown', event => {
+      if (event.key === 'Tab') delete doc.documentElement.dataset.pointer;
+    }, true);
+    doc.addEventListener('focusin', () => choose(position()));
     for (const field of doc.querySelectorAll('[data-storyboard-field]')) {
       const id = field.dataset.storyboardField;
       if (field.matches('svg text,svg tspan')) {
-        field.addEventListener('click', () => editSvg(field, index, id));
+        field.addEventListener('click', () => editSvg(field, position, id));
         continue;
       }
       field.contentEditable = 'plaintext-only';
       field.spellcheck = false;
       field.querySelectorAll('.sec').forEach(label => { label.contentEditable = 'false'; });
-      field.addEventListener('input', () => updateField(index, id, readFrameField(field, id), field));
+      field.addEventListener('input', () => updateField(position(), id, readFrameField(field, id), field));
       field.addEventListener('keydown', event => {
         if (event.isComposing) return;
         if (event.key === 'Escape') field.blur();
@@ -251,7 +294,7 @@ export function createBoard({ getDeck, onChange, inform }) {
     doc.addEventListener('keydown', keyNavigation);
   }
 
-  function editSvg(field, index, id) {
+  function editSvg(field, position, id) {
     const doc = field.ownerDocument;
     if (doc.querySelector('.sb-svg-input')) return;
     const box = field.getBoundingClientRect();
@@ -265,7 +308,7 @@ export function createBoard({ getDeck, onChange, inform }) {
     const close = commit => {
       if (finished) return;
       finished = true;
-      if (commit) updateField(index, id, input.value, input);
+      if (commit) updateField(position(), id, input.value, input);
       input.remove();
     };
     input.addEventListener('blur', () => close(true));
@@ -282,29 +325,87 @@ export function createBoard({ getDeck, onChange, inform }) {
     input.select();
   }
 
-  async function refreshPreviews() {
+  async function refreshPreviews(onlyNew = false) {
     const active = getDeck();
+    const selector = onlyNew ? '.slide-card iframe:not([srcdoc])' : '.slide-card iframe';
+    if (!active || !cards.querySelector(selector)) return;
     const request = ++version;
-    if (!active) return;
     const change = active.change;
     try {
-      const prepared = await active.resources.bundle(active.document, active.source, { temporary: true });
+      const prepared = await active.resources.bundle(active.document, active.source, { temporary: true, preview: true });
       if (active !== getDeck() || request !== version) return;
-      if (change !== active.change) return refreshPreviews();
-      const frames = [...cards.querySelectorAll('iframe')];
-      for (const [index, frame] of frames.entries()) frame.srcdoc = previewFrame(prepared, index);
+      if (change !== active.change) return refreshPreviews(onlyNew);
+      for (const frame of cards.querySelectorAll(selector)) {
+        frame.srcdoc = previewFrame(prepared, Number(frame.closest('.slide-card').dataset.index));
+      }
     } catch {
       if (active === getDeck() && request === version) inform('一部の素材をプレビューできませんでした。');
     }
   }
 
-  function render() {
+  function render({ motion = false, onlyNew = false } = {}) {
     unzoom();
-    measure.disconnect();
-    cards.replaceChildren(...getDeck().slides.map(createCard));
+    const slides = getDeck().slides;
+    const animate = motion && !reducedMotion.matches;
+    const before = new Map();
+    if (animate) {
+      for (const card of cardBySlide.values()) {
+        if (!card.hidden) before.set(card, card.getBoundingClientRect());
+        card.getAnimations().forEach(animation => animation.cancel());
+      }
+    }
+    const remaining = new Set(slides);
+    for (const [slide, card] of cardBySlide) {
+      if (remaining.has(slide)) continue;
+      cardBySlide.delete(slide);
+      measure.unobserve(card.querySelector('.fr'));
+      const position = before.get(card);
+      if (!position?.width) { card.remove(); continue; }
+      card.classList.replace('slide-card', 'leaving-slide');
+      card.inert = true;
+      Object.assign(card.style, { left: position.left + 'px', top: position.top + 'px', width: position.width + 'px' });
+      const exit = card.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 150, fill: 'both' });
+      exit.finished.then(() => card.remove(), () => card.remove());
+    }
+    let offset = 0;
+    let anchor = cards.querySelector('.slide-card');
+    for (const [index, slide] of slides.entries()) {
+      let card = cardBySlide.get(slide);
+      if (!card) {
+        card = createCard(slide, index);
+        cardBySlide.set(slide, card);
+      }
+      if (card !== anchor) {
+        if (cards.moveBefore && card.isConnected) cards.moveBefore(card, anchor);
+        else cards.insertBefore(card, anchor);
+      } else {
+        anchor = card.nextElementSibling;
+        while (anchor?.classList.contains('leaving-slide')) anchor = anchor.nextElementSibling;
+      }
+      card.dataset.index = index;
+      card.dataset.pageOffset = offset;
+      if (!memo(slide)) offset++;
+      card.querySelector('.no').textContent = index + 1;
+      card.querySelector('iframe').title = (index + 1) + 'ページ目のプレビュー';
+      cardLabel(card, slide, index);
+      updateFrameNumber(card);
+    }
+    $('add-first-page').hidden = Boolean(slides.length);
     renderMessages();
     renderMode();
-    refreshPreviews();
+    if (animate) {
+      for (const card of cardBySlide.values()) {
+        if (card.hidden || !before.has(card)) continue;
+        const from = before.get(card);
+        const to = card.getBoundingClientRect();
+        const x = from.left - to.left;
+        const y = from.top - to.top;
+        if (x || y) card.animate([{ transform: 'translate(' + x + 'px, ' + y + 'px)' }, { transform: 'none' }], {
+          duration: 220, easing: 'cubic-bezier(.22,1,.36,1)',
+        });
+      }
+    }
+    refreshPreviews(onlyNew);
   }
 
   function renderMode() {
@@ -316,9 +417,8 @@ export function createBoard({ getDeck, onChange, inform }) {
     $('view-grid').setAttribute('aria-pressed', String(!single));
     $('view-one').classList.toggle('on', single);
     $('view-one').setAttribute('aria-pressed', String(single));
-    $('density').hidden = single;
-    $('grow').disabled = ui.columns <= 1;
-    $('shrink').disabled = ui.columns >= 5;
+    $('grow').disabled = single || ui.columns <= 1;
+    $('shrink').disabled = single || ui.columns >= 5;
     $('page-navigation').hidden = !single;
     $('message-panel').hidden = !ui.panel;
     $('open-panel').hidden = ui.panel;
@@ -328,7 +428,7 @@ export function createBoard({ getDeck, onChange, inform }) {
   function markCurrent() {
     const length = getDeck().slides.length;
     for (const card of cards.children) {
-      if (!card.classList.contains('cd')) continue;
+      if (!card.classList.contains('slide-card')) continue;
       const active = Number(card.dataset.index) === current;
       card.hidden = ui.mode === 'one' && !active;
       card.classList.toggle('cur', active);
@@ -344,12 +444,12 @@ export function createBoard({ getDeck, onChange, inform }) {
     if (!getDeck()?.slides[index]) return;
     current = index;
     markCurrent();
-    if (scroll) cards.querySelector('.cd[data-index="' + index + '"]')?.scrollIntoView({ block: 'nearest' });
+    if (scroll) findCard(index)?.scrollIntoView({ block: 'nearest' });
   }
 
   function unzoom() {
     if (zoomed == null) return;
-    const card = cards.querySelector('.cd[data-index="' + zoomed + '"]');
+    const card = findCard(zoomed);
     if (card) {
       card.classList.remove('zoom');
       const button = card.querySelector('.zoom-control');
@@ -365,7 +465,7 @@ export function createBoard({ getDeck, onChange, inform }) {
     const closing = zoomed === index;
     unzoom();
     if (closing) return;
-    const card = cards.querySelector('.cd[data-index="' + index + '"]');
+    const card = findCard(index);
     if (!card) return;
     choose(index);
     placeholder = document.createElement('div');
@@ -389,35 +489,58 @@ export function createBoard({ getDeck, onChange, inform }) {
 
   function pageAction(index, action, target) {
     const active = getDeck();
-    if (!active) return;
+    if (!active || active.undoing) return;
     const before = active.slides[index];
-    if (!before) return;
-    if (((action === 'up' && index === 0) || (action === 'down' && index === active.slides.length - 1)) ||
-        (action === 'remove' && active.slides.length === 1)) return;
-    const next = active.slides[index + 1];
-    const prev = active.slides[index - 1];
+    if (!before && (active.slides.length || action !== 'add')) return;
+    const nextIndex = action === 'move' ? target : index + (action === 'up' ? -1 : 1);
+    if (['move', 'up', 'down'].includes(action) && (!active.slides[nextIndex] || index === nextIndex)) return;
+    const entry = { slide: before, index, parent: before?.parentNode, next: before?.nextSibling, selected: current };
+    beforeChange();
+    lastText = null;
     unzoom();
-    undo = null;
     current = applyPageAction(active, index, action, target);
+    if (action === 'add' || action === 'duplicate') entry.inserted = active.slides[current];
+    if (!active.id) remember(entry);
+    const revision = active.change + 1;
+    onChange({ immediate: true });
+    render({ motion: true, onlyNew: true });
+    if (action === 'remove') {
+      inform((index + 1) + 'ページ目を削除しました。', '元に戻す', () => {
+        if (getDeck() === active && active.change === revision) undoPageAction();
+      });
+    }
+  }
+
+  function undoPageAction() {
+    const active = getDeck();
+    if (!active || active.undoing) return;
+    lastText = null;
+    if (active.id) {
+      undoSaved().catch(error => inform(error.message));
+      return;
+    }
+    if (!history.length) return;
+    const { type, slide, index, parent, next, selected, inserted, copy } = history.pop();
+    if (type === 'text') {
+      slide.replaceChildren(...copy.childNodes);
+    } else {
+      const affected = active.slides.indexOf(inserted ?? slide);
+      if (affected >= 0) active.slides.splice(affected, 1);
+      if (inserted) inserted.remove();
+      else {
+        parent.insertBefore(slide, next);
+        active.slides.splice(index, 0, slide);
+      }
+    }
+    current = selected;
     onChange();
-    render();
-    if (action !== 'remove') return;
-    undo = () => {
-      if (getDeck() !== active || before.parentElement) return;
-      if (next?.parentElement) next.before(before);
-      else if (prev?.parentElement) prev.after(before);
-      else return;
-      active.slides.splice(index, 0, before);
-      current = index;
-      undo = null;
-      onChange();
-      render();
-    };
-    inform((index + 1) + 'ページ目を削除しました。', '元に戻す', () => undo?.());
+    render({ motion: true, onlyNew: type !== 'text' });
+    if (undoPage.disabled && document.activeElement === document.body) findCard(current)?.querySelector('.selector').focus();
   }
 
   function keyNavigation(event) {
-    if ($('editor').hidden || $('ai-dialog').open) return;
+    if ($('editor').hidden || $('export-dialog').open) return;
+    if (saveShortcut(event) || $('slide-view-dialog').open || event.defaultPrevented) return;
     const editable = event.target.closest?.('[contenteditable], input, textarea');
     if (zoomed != null && event.key === 'Escape' && !editable) {
       const index = zoomed;
@@ -426,9 +549,9 @@ export function createBoard({ getDeck, onChange, inform }) {
       return;
     }
     if (editable) return;
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && undo) {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !undoPage.disabled) {
       event.preventDefault();
-      undo();
+      undoPageAction();
       return;
     }
     if (!(zoomed != null || ui.mode === 'one') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -469,8 +592,9 @@ export function createBoard({ getDeck, onChange, inform }) {
     event.preventDefault();
     let target = Number(dropTarget.dataset.index) + Number(dropTarget.classList.contains('dr'));
     if (target > dragging) target--;
-    if (target !== dragging) pageAction(dragging, 'move', target);
+    const source = dragging;
     endDrag();
+    if (target !== source) pageAction(source, 'move', target);
   });
   function endDrag() {
     dragging = null;
@@ -479,7 +603,13 @@ export function createBoard({ getDeck, onChange, inform }) {
     cards.querySelectorAll('.drag').forEach(card => card.classList.remove('drag'));
   }
   cards.addEventListener('dragend', endDrag);
-  $('view-grid').addEventListener('click', () => { unzoom(); ui.mode = 'grid'; renderMode(); savePreferences(); });
+  $('view-grid').addEventListener('click', () => {
+    unzoom();
+    if (ui.mode === 'one') ui.columns = Math.max(2, ui.columns);
+    ui.mode = 'grid';
+    renderMode();
+    savePreferences();
+  });
   $('view-one').addEventListener('click', () => { unzoom(); ui.mode = 'one'; renderMode(); savePreferences(); });
   $('grow').addEventListener('click', () => { ui.columns = Math.max(1, ui.columns - 1); renderMode(); savePreferences(); });
   $('shrink').addEventListener('click', () => { ui.columns = Math.min(5, ui.columns + 1); renderMode(); savePreferences(); });
@@ -487,16 +617,24 @@ export function createBoard({ getDeck, onChange, inform }) {
   $('close-panel').addEventListener('click', () => { ui.panel = false; renderMode(); savePreferences(); });
   $('previous').addEventListener('click', () => choose(current - 1));
   $('next').addEventListener('click', () => choose(current + 1));
+  undoPage.addEventListener('click', undoPageAction);
+  $('add-first-page').addEventListener('click', () => pageAction(0, 'add'));
   document.addEventListener('keydown', keyNavigation);
 
   return {
-    open() {
-      current = 0;
+    open(selection = 0) {
+      unzoom();
+      measure.disconnect();
+      cards.replaceChildren();
+      cardBySlide.clear();
+      current = Math.max(0, Math.min(selection, getDeck().slides.length - 1));
       stage.scrollTop = 0;
-      undo = null;
+      clearHistory();
       render();
     },
     currentIndex: () => current,
+    clearHistory,
+    syncUndo,
     refresh: render,
     refreshPreviews,
   };

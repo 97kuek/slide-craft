@@ -1,0 +1,135 @@
+import { toCanvas } from 'html-to-image';
+import { PDFDocument } from 'pdf-lib';
+import PptxGenJS from 'pptxgenjs';
+import { previewFrame } from './document.js';
+
+const width = 1280;
+const height = 720;
+const dpi = 96;
+const pptxType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+function solidColor(value) {
+  const match = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(value);
+  return match ? match.slice(1).map(number => Number(number).toString(16).padStart(2, '0')).join('').toUpperCase() : null;
+}
+
+function coordinates(box, origin) {
+  const x = box.left - origin.left;
+  const y = box.top - origin.top;
+  if (x < -1 || y < -1 || !box.width || !box.height || x + box.width > width + 1 || y + box.height > height + 1) return null;
+  return { x: Math.max(x, 0) / dpi, y: Math.max(y, 0) / dpi, w: box.width / dpi, h: box.height / dpi };
+}
+
+function editableText(slide, view) {
+  const origin = slide.getBoundingClientRect();
+  const texts = [];
+  for (const element of slide.querySelectorAll('[data-storyboard-field], .pptx-import .text-block')) {
+    if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || element.childElementCount || !element.textContent.trim()) continue;
+    const style = view.getComputedStyle(element);
+    if (style.visibility !== 'visible' || style.writingMode !== 'horizontal-tb' || style.transform !== 'none' || style.opacity !== '1' || style.textShadow !== 'none') continue;
+    const color = solidColor(style.color);
+    if (!color) continue;
+    const box = element.getBoundingClientRect();
+    const range = element.ownerDocument.createRange();
+    range.selectNodeContents(element);
+    const bounds = range.getBoundingClientRect();
+    const position = coordinates(bounds, origin);
+    if (!position || bounds.right > box.right + 3 || bounds.bottom > box.bottom + 3) continue;
+    const scale = element.offsetHeight ? box.height / element.offsetHeight : 1;
+    const fontSize = parseFloat(style.fontSize) * scale * 72 / dpi;
+    if (!Number.isFinite(fontSize) || fontSize < 5) continue;
+    const last = width / dpi - position.x;
+    const leading = parseFloat(style.lineHeight) * scale * 72 / dpi;
+    const options = {
+      ...position, w: Math.min(last, position.w + .12), h: position.h + .04, fontSize, color,
+      fontFace: style.fontFamily.split(',')[0].trim().replace(/^['"]|['"]$/g, ''),
+      bold: Number(style.fontWeight) >= 600, italic: style.fontStyle === 'italic',
+      margin: 0, valign: 'top', breakLine: false,
+    };
+    if (Number.isFinite(leading)) options.lineSpacing = leading;
+    const value = range.toString().replace(/\u00a0/g, ' ');
+    texts.push({ value, options, element });
+  }
+  for (const { element } of texts) element.style.setProperty('color', 'transparent', 'important');
+  return texts;
+}
+
+function simpleShapes(slide, view, textElements) {
+  const shapes = [];
+  const origin = slide.getBoundingClientRect();
+  for (const element of slide.querySelectorAll('div:empty, span:empty, div[data-storyboard-field], span[data-storyboard-field]')) {
+    if (element.childElementCount || (element.textContent.trim() && !textElements.has(element))) continue;
+    const style = view.getComputedStyle(element);
+    const color = solidColor(style.backgroundColor);
+    if (!color || style.backgroundImage !== 'none' || style.position !== 'absolute' ||
+        style.visibility !== 'visible' || style.opacity !== '1' || style.transform !== 'none' ||
+        style.borderRadius !== '0px' || style.borderTopWidth !== '0px' || style.borderRightWidth !== '0px' ||
+        style.borderBottomWidth !== '0px' || style.borderLeftWidth !== '0px' || style.boxShadow !== 'none' ||
+        ['::before', '::after'].some(part => !['none', 'normal'].includes(view.getComputedStyle(element, part).content))) continue;
+    const box = element.getBoundingClientRect();
+    if (box.width < 4 || box.height < 4) continue;
+    const position = coordinates(box, origin);
+    if (!position) continue;
+    // Keep layered shapes in the background image when they sit behind other content.
+    const hit = slide.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (hit !== element) continue;
+    element.style.setProperty('visibility', 'hidden', 'important');
+    shapes.push({ ...position, fill: { color }, line: { transparency: 100 } });
+  }
+  return shapes;
+}
+
+async function capture(frame, document, index, editable) {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+  frame.srcdoc = previewFrame(document, index, { editing: false });
+  await loaded;
+  const doc = frame.contentDocument;
+  const slide = doc.querySelector('section.slide');
+  await Promise.all([doc.fonts.ready, ...[...slide.querySelectorAll('img')].map(img => img.decode().catch(() => {}))]);
+  const texts = editable ? editableText(slide, frame.contentWindow) : [];
+  const shapes = editable ? simpleShapes(slide, frame.contentWindow, new Set(texts.map(text => text.element))) : [];
+  const canvas = await toCanvas(slide, {
+    width, height, pixelRatio: 1.25, backgroundColor: '#ffffff', skipFonts: true,
+  });
+  const data = canvas.toDataURL('image/jpeg', .94);
+  canvas.width = canvas.height = 0;
+  return { data, shapes, texts };
+}
+
+export async function exportSlides(document, slideCount, format, reportProgress) {
+  const frame = window.document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.inert = true;
+  Object.assign(frame.style, { position: 'fixed', left: '-200vw', top: '0', width: width + 'px', height: height + 'px', border: '0' });
+  window.document.body.append(frame);
+  try {
+    if (format === 'pdf') {
+      const pdf = await PDFDocument.create();
+      for (let index = 0; index < slideCount; index++) {
+        reportProgress(index + 1, slideCount);
+        const { data } = await capture(frame, document, index, false);
+        const image = await pdf.embedJpg(data);
+        const page = pdf.addPage([960, 540]);
+        page.drawImage(image, { x: 0, y: 0, width: 960, height: 540 });
+      }
+      return new Blob([await pdf.save()], { type: 'application/pdf' });
+    }
+    const pptx = new PptxGenJS();
+    pptx.defineLayout({ name: 'SLIDE-CRAFT', width: width / dpi, height: height / dpi });
+    pptx.layout = 'SLIDE-CRAFT';
+    for (let index = 0; index < slideCount; index++) {
+      reportProgress(index + 1, slideCount);
+      const { data, shapes, texts } = await capture(frame, document, index, true);
+      const slide = pptx.addSlide();
+      slide.addImage({ data, x: 0, y: 0, w: width / dpi, h: height / dpi });
+      for (const shape of shapes) slide.addShape(pptx.ShapeType.rect, shape);
+      for (const { value, options } of texts) slide.addText(value, options);
+    }
+    const data = await pptx.write({ outputType: 'arraybuffer' });
+    const { repackGeneratedPowerPoint } = await import('./pptx-import.js');
+    return new Blob([repackGeneratedPowerPoint(data)], { type: pptxType });
+  } finally {
+    frame.remove();
+  }
+}

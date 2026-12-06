@@ -84,4 +84,4 @@ a.btn{text-decoration:none;color:inherit}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:9px 16px;font-size:13px;display:none;gap:14px;align-items:center;z-index:9}
 #toast.on{display:flex}
 #toast button{border:0;background:none;color:#C9C0F0;font-weight:700;cursor:pointer;font-size:13px}
-@media (max-width:900px){.pn{display:none}.grid{--cols:1!important}}
+@media (max-width:900px){.pn{display:none}}

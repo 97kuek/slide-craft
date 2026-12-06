@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slide-kit 部品見本</title>
+<link rel="stylesheet" href="neoai-slide.css">
+</head>
+<body>
+<div class="deck">
+<!-- 部品の見本。使うときは grep -n "部品:" で必要な部品の行だけ読む。ページ単位の完成例は examples/
+     見本はフォーマットの例であり、文言はそのまま流用しない。見本の文言も 00_system/writing-guide.md に従って書いている
+     （列名は漢語の名詞、「決めること」→「決定事項」、「項目」のような意味の薄い列名を置かない、方式比較は「推奨」、他社の社名を書かない）。
+     列の数や名前、箇条の記号、分解の軸は、伝えるメッセージに合わせて変えてよい -->
+
+<!-- 部品:社内メモのページ（使うときは表紙より前、資料の先頭に置く。画面だけに出て PDF・単体 HTML には出ない）
+<section class="slide memo-page"><div class="mp-h">社内メモ</div><div class="mp-s">このページは画面だけに表示され、PDF と単体 HTML には出ません（build.py が取り除きます）。p. は表紙を1とした番号です。</div><ul><li><b>p.3 ご提案概要</b>：金額の根拠は〇〇の見積から、△△を除いた構成</li></ul></section>
+-->
+
+<!-- 部品:表紙（cover） -->
+<section class="slide cover"><div class="ct"><div class="to">〇〇株式会社 御中</div><div class="big">〇〇システム 生成AI連携 ご提案書 兼 御見積書</div><div class="dt">2026/10/24</div></div></section>
+
+<!-- 部品:表紙（title-slide。見積依頼など短い資料） -->
+<section class="slide title-slide"><div class="tt"><div class="to">〇〇株式会社 御中</div><div class="tm">neoAI Chat 〇〇連携機能の開発に係るお見積りのご依頼</div><div class="td">2026/10/24</div></div><div class="foot"></div></section>
+
+<!-- 部品:章扉 -->
+<section class="slide section"><div class="no">01</div><div class="st">実施内容</div></section>
+
+<!-- 部品:概要（ov。ご提案概要、前提などラベル＋本文） -->
+<section class="slide">
+  <div class="ttl">ご提案概要</div>
+  <div class="lead">要件定義で認証方式と通信経路を決定し、開発で〇〇とneoAI Chatの連携を実装する</div>
+  <div class="body">
+    <div class="ov">
+      <div class="row"><div class="lab">目的</div><div class="txt">営業担当者が〇〇の画面から、職員の権限に応じたデータでAI機能を利用できる状態にする</div></div>
+      <div class="row"><div class="lab">実施内容</div><div class="txt"><ul><li>要件定義：API仕様と認証方式の決定</li><li>開発：認証機能の実装、閉域経路の構築</li></ul></div></div>
+      <div class="row"><div class="lab">費用</div><div class="txt">要件定義：1,000万円（税抜）　／　開発：4,200万〜6,000万円（税抜）</div></div>
+    </div>
+    <div class="note-box"><ul><li>開発費用の幅は〇〇の方式に依存するため、要件定義の完了時に確定いたします。</li></ul></div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:構成図（fig。分岐や往復のある流れを、位置を指定して描く。矢印は svg.wire の path、今回の範囲は .on と .hl で紫にして凡例を付ける）
+     本番で作成するときは、製品やサービスのノードになるべくロゴの画像を入れる（assets/logos/、一覧は README。neoAI Chat はロゴ、
+     Azure の各サービス、Entra ID、Oracle、Salesforce なども用意済み。足りないロゴは公式の配布物から取って logos に足す）。
+     ロゴがない社内システムだけアイコン（<i class="ic ic-server">）にする。img のパスは HTML の場所からの相対で書く。
+     流れが一直線で済むときは、横に並べる .dg（zone・node・arw）でもよい -->
+<section class="slide">
+  <div class="ttl"><span class="sec">01 | 実施内容</span>全体構成と開発範囲</div>
+  <div class="lead">職員が〇〇の画面からneoAI Chatを呼び出し、neoAI ChatがMCPサーバ経由で業務データを取得する。<br>今回は、閉域経路とneoAI Chatの認証を開発する</div>
+  <div class="body">
+    <div class="fig">
+      <div class="zone" style="left:160px;top:0;width:420px;height:460px"><div class="zl">貴社環境（オンプレミス）</div></div>
+      <div class="zone hl" style="left:690px;top:0;width:494px;height:460px"><div class="zl">閉域Azure（弊社）</div></div>
+      <svg class="wire">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:#8C8C8C;stroke:none"/></marker>
+          <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--p);stroke:none"/></marker>
+        </defs>
+        <path d="M110,230 H145 V110 H198" marker-end="url(#ah)"/>
+        <text x="38" y="168">操作</text>
+        <path class="on" d="M380,110 H650 V210 H736" marker-start="url(#ahp)" marker-end="url(#ahp)"/>
+        <text class="on" x="430" y="98">画面から呼び出し（閉域経路）</text>
+        <path d="M840,300 V438 H290 V424" marker-end="url(#ah)"/>
+        <text x="600" y="428">データ取得（MCP）</text>
+        <path d="M380,370 H418" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <path class="on" d="M940,215 H975 V110 H1006" marker-start="url(#ahp)" marker-end="url(#ahp)"/>
+        <text class="on" x="985" y="180">認証</text>
+        <path d="M940,265 H975 V370 H1006" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <text x="985" y="320">回答生成</text>
+      </svg>
+      <div class="node" style="left:0;top:180px;width:110px;height:100px"><i class="ic ic-user"></i>職員</div>
+      <div class="node" style="left:200px;top:60px;width:180px;height:100px"><i class="ic ic-pc"></i>〇〇画面<small>貴社の業務システム</small></div>
+      <div class="node" style="left:200px;top:320px;width:180px;height:100px"><i class="ic ic-server"></i>MCPサーバ</div>
+      <div class="node" style="left:420px;top:320px;width:130px;height:100px"><i class="ic ic-db"></i>業務DB</div>
+      <div class="node hl" style="left:740px;top:180px;width:200px;height:120px"><img src="assets/logos/neoai-chat-logo-horizontal.svg" alt="neoAI Chat"><small>認証機能を追加</small></div>
+      <div class="node" style="left:1010px;top:60px;width:170px;height:100px"><img src="assets/logos/entra-id.svg" alt="">Entra ID</div>
+      <div class="node" style="left:1010px;top:320px;width:170px;height:100px"><img src="assets/logos/azure-openai.svg" alt="">Azure OpenAI</div>
+      <div class="lgw"><span><b>紫</b>今回の開発範囲</span></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:表（grp＝区分の行、sum＝合計、n＝数値右寄せ。# 列は後のページや会話で番号を参照するときだけ付ける） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 御見積</span>御見積</div>
+  <div class="lead">認証機能の費用として、1,200万円（税抜）を見込む</div>
+  <div class="body">
+    <table>
+      <thead><tr><th class="c" style="width:48px">#</th><th>作業項目</th><th>作業内容</th><th class="n">金額（税抜）</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td class="c"></td><td>認証機能</td><td>〇〇画面からneoAI Chatを呼び出す際の職員単位の認証</td><td class="n">1,200万円</td></tr>
+        <tr><td class="c">1</td><td>方式設計</td><td>職員情報の受け渡し方式と検証方式の設計</td><td class="n">300万円</td></tr>
+        <tr><td class="c">2</td><td>実装・試験</td><td>検証処理の実装と結合試験</td><td class="n">900万円</td></tr>
+        <tr class="sum"><td></td><td>合計</td><td></td><td class="n">1,200万円</td></tr>
+      </tbody>
+    </table>
+    <p class="sub">金額はいずれも税抜です。各作業の金額は、現時点の想定に基づく配分です。</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:スケジュール（gantt。全期間を見せ、後半にテスト・移行を置く。工程の大区分 .gl.ph の下に作業を並べる粒度で書く） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 御見積・スケジュール</span>実施スケジュール（想定）</div>
+  <div class="lead">要件定義に2〜3か月、開発とテストに7〜9か月を想定し、着手から12か月目の本番稼働を目指す</div>
+  <div class="body">
+    <div class="gantt" style="--m:12">
+      <div class="gl h">工程</div><div class="gh"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div>12</div></div>
+      <div class="gl ph">要件定義</div><div class="gt"></div>
+      <div class="gl">現行業務の調査</div><div class="gt"><div class="bar" style="--s:1;--e:1">調査</div></div>
+      <div class="gl">要件定義書の作成と合意</div><div class="gt"><div class="bar" style="--s:2;--e:2">作成・合意</div><div class="bar l" style="--s:3;--e:3">延長時</div></div>
+      <div class="gl ph">開発</div><div class="gt"></div>
+      <div class="gl">認証機能の設計</div><div class="gt"><div class="bar" style="--s:4;--e:5">方式設計</div></div>
+      <div class="gl">認証機能の実装</div><div class="gt"><div class="bar" style="--s:6;--e:8">実装・単体テスト</div></div>
+      <div class="gl">閉域経路の設計</div><div class="gt"><div class="bar" style="--s:4;--e:4">経路設計</div></div>
+      <div class="gl">閉域経路の構築</div><div class="gt"><div class="bar" style="--s:5;--e:6">経路構築</div></div>
+      <div class="gl ph">テスト・移行</div><div class="gt"></div>
+      <div class="gl">結合テスト</div><div class="gt"><div class="bar" style="--s:9;--e:9">結合テスト</div></div>
+      <div class="gl">総合テスト</div><div class="gt"><div class="bar" style="--s:10;--e:11">総合テスト</div></div>
+      <div class="gl">本番移行</div><div class="gt"><div class="bar l" style="--s:12;--e:12">移行</div><div class="ms" style="--s:12">◆</div></div>
+    </div>
+    <p class="sub">月は着手からの経過月、◆は本番稼働。薄い帯は延長した場合の期間です。各作業の着手時期は要件定義で確定します。</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:前回と本日（rv。ディスカッションペーパーの2枚目。左に前回の要点、右に本日の内容＝アジェンダ） -->
+<section class="slide">
+  <div class="ttl">前回のお話と本日のご相談</div>
+  <div class="lead">本日は、前回合意した方針に基づき、〇〇の方式と〇〇の担当についてご相談したい</div>
+  <div class="body">
+    <div class="rv">
+      <div class="rv-a"><div class="rv-t">前回（10/29）の合意事項</div><ul><li>〇〇は案1で推進する</li><li>役割分担は〇〇のとおりとする</li></ul></div>
+      <div class="rv-arw">▶</div>
+      <div class="rv-b"><div class="rv-t">本日のご相談事項</div><ol><li>〇〇の方式</li><li>〇〇の担当</li><li>ディスカッション</li></ol></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:論点の枠表（iss。網羅を示す表。行を全部埋めれば論点を押さえたと言える表で、羅列には使わない。
+     区分がまたぐ行は style の grid-row で指定。一番左の区分の列には見出しを付けない。
+     決定事項の □ は見本の記号で、内容に合わせて外したり変えたりしてよい。▶ の代わりに丸の矢印 <i class="ca"></i> も使える。） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">01 | 論点</span>決定が必要な論点</div>
+  <div class="lead">〇〇を実務で活用するには、〇〇の方式と〇〇の担当を先に決定する必要がある</div>
+  <div class="body">
+    <div class="iss" style="grid-template-rows:auto repeat(3,62px)">
+      <div class="h" style="border:none"></div><div class="h">論点</div><div class="h">決定が必要な理由</div><div class="h" style="border:none"></div><div class="h">決定事項</div>
+      <div class="g" style="grid-row:2/3">〇〇</div>
+      <div class="g" style="grid-row:3/5">〇〇</div>
+      <div class="k end">論点1</div><div class="d end">〇〇が未決定のため、〇〇の設計に着手できない</div><div class="a end"><span></span></div><div class="l end"><div>〇〇の方式</div></div>
+      <div class="k">論点2</div><div class="d">〇〇によって〇〇の工数が変動する</div><div class="a"><span></span></div><div class="l"><div>〇〇の担当</div></div>
+      <div class="k">論点3</div><div class="d">〇〇の時期が〇〇の開始に影響する</div><div class="a"><span></span></div><div class="l"><div>〇〇の開始時期</div><div>〇〇の判定基準</div></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:比較の表（cmpx。行と列で比べる意味があるときだけ。行見出しは td.rh、推奨する行は tr.hl と <span class="tag">推奨</span>）
+     行の高さは style="--r:〇px" で全行そろえる（一番中身の多い行に合わせる）。
+     縦の位置：行見出しと記号（td.mk）は上下中央、2行以上の文章の列はその列のセル全部に td.tx（上揃え・左寄せ） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 方式</span>〇〇方式の比較</div>
+  <div class="lead">〇〇を前提とすると、既存の〇〇を活用できる案1が最も実現性が高い</div>
+  <div class="body">
+    <table class="cmpx" style="--r:76px">
+      <thead><tr><th style="width:240px">方式</th><th style="width:150px">観点1</th><th style="width:150px">観点2</th><th>概要</th></tr></thead>
+      <tbody>
+        <tr class="hl"><td class="rh">案1<span class="tag">推奨</span></td><td class="mk">○</td><td class="mk">○</td><td class="tx">〇〇を〇〇で処理する。既存の〇〇をそのまま活用できる</td></tr>
+        <tr><td class="rh">案2</td><td class="mk">△<br>〇〇が必要</td><td class="mk">○</td><td class="tx">〇〇を新規に構築する。〇〇の改修が必要なため、<br>期間が〇か月延長する</td></tr>
+        <tr><td class="rh">案3</td><td class="mk">○</td><td class="mk">×<br>〇〇が困難</td><td class="tx">〇〇を利用しない</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:比較の表・白地（cmpw。方式比較の基本形。塗らずに罫線と記号で比べ、推奨案は tr.rec と .rec タグだけ。枠で囲まない） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 方式</span>〇〇方式の比較</div>
+  <div class="lead">〇〇を前提とすると、既存の〇〇を活用できる案1が最も実現性が高い</div>
+  <div class="body">
+    <table class="cmpw" style="--r:72px">
+      <thead><tr><th style="width:260px">方式</th><th>観点1</th><th>観点2</th><th style="width:300px">概要</th></tr></thead>
+      <tbody>
+        <tr class="rec"><td class="rh">案1<span class="rec">推奨</span><small>補足</small></td><td><span class="ev">●</span>〇〇が可能</td><td><span class="ev">●</span>〇〇が不要</td><td>〇〇を〇〇で処理する</td></tr>
+        <tr><td class="rh">案2</td><td><span class="ev">◐</span>〇〇の条件下で可能</td><td><span class="ev">●</span>〇〇が不要</td><td>〇〇を新規に構築する</td></tr>
+        <tr><td class="rh">案3</td><td><span class="ev">●</span>〇〇が可能</td><td><span class="ev">○</span>〇〇が必要</td><td>〇〇を利用しない</td></tr>
+      </tbody>
+    </table>
+    <div class="lgw"><span><b>●</b>有利</span><span><b>◐</b>条件による</span><span><b>○</b>不利</span></div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:汎用の表（枠表 iss から▶の列を外したもの。羅列にも比較にも使える）
+     列は --cols に列の数だけ書き、.a と .l を置かない。行の高さは --r で全行そろえる。
+     縦の位置：区分 .g と項目 .k、1行の値は上下中央（既定）。2行以上の文章の列は、その列のセル全部に .vt（上揃え）。
+     短い値を横も中央に置く列は .c -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 体制</span>役割分担</div>
+  <div class="lead">〇〇の構築は弊社が担当し、〇〇の準備は貴社にご対応いただく</div>
+  <div class="body">
+    <div class="iss" style="--cols:170px 220px 1fr 160px;--r:72px;grid-template-rows:auto repeat(4,72px)">
+      <div class="h" style="border:none"></div><div class="h">作業</div><div class="h">作業内容</div><div class="h">担当</div>
+      <div class="g" style="grid-row:2/4">〇〇</div>
+      <div class="g" style="grid-row:4/6">〇〇</div>
+      <div class="k">作業1</div><div class="d vt">〇〇を〇〇する。〇〇の場合は〇〇まで実施する</div><div class="d c">弊社</div>
+      <div class="k end">作業2</div><div class="d vt end">〇〇を〇〇する。〇〇の結果を〇〇に反映し、<br>〇〇の承認を得る</div><div class="d c end">弊社</div>
+      <div class="k">作業3</div><div class="d vt">〇〇を〇〇する</div><div class="d c">貴社</div>
+      <div class="k">作業4</div><div class="d vt">〇〇を〇〇する。〇〇の場合は〇〇まで実施する</div><div class="d c">貴社、弊社</div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:イシューツリー（itree。課題の構造を示すときの基本形）
+     左の2列（コアイシュー → イシュー）は、ほぼ毎回この使い方をする。イシューは網羅的に分ける。網羅的とは数が多いことではなく、
+     2〜3個でも「確かにこれで全部である」と読み手が納得できる分け方のこと（利益＝売上−費用、社内／社外、前工程／後工程など）。
+     分解の軸は見出しの下に .ax で添えると、網羅している理由が伝わる。コアイシューとイシューが依頼で指定されていればそれを使い、
+     指定がなければ issue-design スキルの考え方で自分で立てる。
+     右の2列（.r .f）は内容で変える。例：原因 → 事実／要素 → 現状（この見本）／仮説 → 検証方法／施策 → 効果。列を1つに減らしてもよい。
+     .n の中に箱 .b（.c 1列目／.i 2列目／.r 3列目／.f 4列目）と子の列 .ch を置くと、線は CSS が引く。
+     幅は --wc --wi --wr、見出し .it-h の子にも同じクラスを付ける（見出しの下線は列ごとに切れる）。見本の例は架空の店舗 -->
+<section class="slide">
+  <div class="ttl"><span class="sec">01 | 課題</span>店舗の営業利益の課題構造</div>
+  <div class="lead">営業利益の増加余地を売上と費用に分けて確認すると、客数の回復と変動費の削減に余地がある</div>
+  <div class="body" style="display:flex;flex-direction:column;justify-content:center;padding-bottom:30px">
+    <div class="itree" style="--vg:14px">
+      <div class="it-h"><div class="c">コアイシュー</div><div class="i">イシュー<span class="ax">利益 ＝ 売上 − 費用</span></div><div class="r">要素</div><div class="f">現状</div></div>
+      <div class="n"><div class="b c">店舗の営業利益を<br>どう増加させるか</div>
+        <div class="ch">
+          <div class="n"><div class="b i">売上を<br>増加できるか</div>
+            <div class="ch">
+              <div class="n"><div class="b r">客数</div><div class="ch"><div class="n"><div class="b f">平日夜の来店客数が前年より減少している</div></div><div class="n"><div class="b f">初回来店客の再来店率が低下している</div></div></div></div>
+              <div class="n"><div class="b r">客単価</div><div class="ch"><div class="n"><div class="b f">追加注文の比率は前年と同水準である</div></div></div></div>
+            </div></div>
+          <div class="n"><div class="b i">費用を<br>削減できるか</div>
+            <div class="ch">
+              <div class="n"><div class="b r">固定費</div><div class="ch"><div class="n"><div class="b f">賃料は契約期間中の変更ができない</div></div></div></div>
+              <div class="n"><div class="b r">変動費</div><div class="ch"><div class="n"><div class="b f">食材の廃棄量が仕入量に対して多い</div></div><div class="n"><div class="b f">閑散時間帯も繁忙時間帯と同じ人数を配置している</div></div></div></div>
+            </div></div>
+        </div></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:要素分解の表（dcmp。対象を要素（→ 小項目）に分け、要素ごとに 課題 ● 施策 を対応させる）
+     左の分解（.n → .m → .m）が主役。結合は grid-row / grid-column で書く。右の2列の名前は内容に合わせて変えてよい。
+     列名で括り出した言葉（「施策：」など）はセルに繰り返さない。●は丸の矢印 <i class="ca"></i>。行の高さは --r で全行そろえる -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 施策</span>〇〇の要素別施策</div>
+  <div class="lead">〇〇を〇〇、〇〇、〇〇に分解し、要素ごとの課題に施策を割り当てて、〇〇を実現する</div>
+  <div class="body" style="display:flex;flex-direction:column;justify-content:center;padding-bottom:30px">
+    <div class="dcmp" style="grid-template-rows:auto repeat(4,78px)">
+      <div class="h">対象</div><div class="h">要素</div><div class="h">小項目</div><div class="h">課題</div><div class="h x"></div><div class="h">施策</div>
+      <div class="n" style="grid-row:2/6">〇〇</div>
+      <div class="m" style="grid-row:2/4">〇〇</div>
+      <div class="m">〇〇</div><div class="d">〇〇が〇〇を超過している</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇まで削減する</div>
+      <div class="m">〇〇</div><div class="d">〇〇が〇〇に低下している</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇年かけて回復させる</div>
+      <div class="m" style="grid-column:2/4">〇〇</div><div class="d">〇〇が〇〇のまま放置されている</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を年〇回実施する</div>
+      <div class="m" style="grid-column:2/4">〇〇</div><div class="d">〇〇の処分に費用が発生する</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇に転換し、費用を削減する</div>
+    </div>
+    <p class="cite">出典：〇〇をもとに作成</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+</div>
+</body>
+</html>

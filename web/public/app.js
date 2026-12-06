@@ -1,15 +1,18 @@
-import { openDocument, serialize, slideFields } from './document.js';
+import { openDocument, presentationFrame, serialize } from './document.js';
 import { createBoard, icon } from './board.js';
 import { createResources } from './resources.js';
 import { setupSkills } from './skills-ui.js';
+import { setupOutline } from './outline-ui.js';
+import { setupSlideDefaults } from './defaults-ui.js';
+import { applySlideFont } from './slide-defaults.js';
 
 const $ = id => document.getElementById(id);
 const notice = $('notice');
 let templates = [];
 let drafts = [];
+let sourceFolders;
 const draftDate = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let deck = null;
-let proposal = null;
 let noticeTimer;
 
 function element(tag, text, className) {
@@ -38,20 +41,24 @@ function inform(message, actionLabel, action) {
   noticeTimer = setTimeout(() => { notice.hidden = true; }, 5500);
 }
 
-async function api(path, method = 'GET', body) {
-  const options = { method };
+async function api(path, method = 'GET', body, { keepalive = false } = {}) {
+  const options = { method, keepalive };
   if (body !== undefined) {
     options.headers = { 'content-type': 'application/json' };
     options.body = JSON.stringify(body);
   }
   const response = await fetch(path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '通信に失敗しました。');
+  if (!response.ok) {
+    const error = new Error(data.error || '通信に失敗しました。');
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
 function show(id) {
-  for (const view of ['login', 'workspace', 'editor']) $(view).hidden = view !== id;
+  for (const view of ['workspace', 'editor']) $(view).hidden = view !== id;
 }
 
 function confirmLeaving() {
@@ -70,8 +77,9 @@ async function goHome() {
   clearTimeout(deck?.saveTimer);
   deck = null;
   show('workspace');
+  clearDeckLink();
   $('draft-search').value = '';
-  await refreshDrafts();
+  await Promise.all([refreshDrafts(), outline.refreshList()]);
 }
 
 async function refreshDrafts() {
@@ -79,7 +87,9 @@ async function refreshDrafts() {
   search.disabled = true;
   $('drafts').setAttribute('aria-busy', 'true');
   try {
-    drafts = await api('/api/decks');
+    const [managed, sources] = await Promise.all([api('/api/decks'), api('/api/source-files')]);
+    sourceFolders = sources;
+    drafts = [...managed, ...sources.decks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     renderDrafts();
   } finally {
     search.disabled = false;
@@ -87,9 +97,38 @@ async function refreshDrafts() {
   }
 }
 
+function clearDeckLink() {
+  const link = new URL(location.href);
+  for (const key of ['deck', 'f', 'w', 'view']) link.searchParams.delete(key);
+  history.replaceState(history.state, '', link);
+}
+
+function setDeckLink(active) {
+  clearDeckLink();
+  if (!active.id) return;
+  const link = new URL(location.href);
+  link.searchParams.set(active.direct ? 'f' : 'deck', active.direct ? active.path : active.id);
+  history.replaceState(history.state, '', link);
+}
+
+async function loadSavedDeck(id, sourcePptx = null) {
+  const stored = await api('/api/decks/' + encodeURIComponent(id));
+  loadDeck(stored.html, stored.name, { ...stored, sourcePptx });
+}
+
+async function loadSource(value, key = 'f') {
+  const stored = await api('/api/source-file?' + new URLSearchParams({ [key]: value }));
+  loadDeck(stored.html, stored.name, stored);
+}
+
 function renderDrafts() {
   const query = $('draft-search').value.trim().toLocaleLowerCase();
-  const matches = drafts.filter(draft => draft.name.toLocaleLowerCase().includes(query));
+  const matches = drafts.filter(draft => [draft.name, draft.folder].filter(Boolean)
+    .some(label => label.toLocaleLowerCase().includes(query)));
+  $('source-folder').textContent = sourceFolders?.unavailable.length
+    ? '作業フォルダを開けません。利用できる場所：' + sourceFolders.projects
+    : '';
+  $('source-folder').hidden = !$('source-folder').textContent;
   if (!matches.length) {
     const message = query ? '一致する資料がありません。' : '保存した資料がここに表示されます。';
     $('drafts').replaceChildren(element('p', message, 'lb list-empty'));
@@ -98,12 +137,9 @@ function renderDrafts() {
 
   $('drafts').replaceChildren(...matches.map(draft => {
     const row = element('div', null, 'li draft-row');
-    const open = button(draft.name, () => report(async () => {
-      const stored = await api('/api/decks/' + draft.id);
-      loadDeck(stored.html, stored.name, stored);
-    }), 'draft-open');
+    const open = button(draft.name, () => report(() => loadSavedDeck(draft.id)), 'draft-open');
     open.dataset.openDraft = '';
-    const date = new Date(draft.updatedAt.replace(' ', 'T') + 'Z');
+    const date = new Date(draft.updatedAt);
     const updated = element('time', draftDate.format(date), 'draft-date lb');
     updated.dateTime = date.toISOString();
     const remove = button(null, () => report(async () => {
@@ -114,7 +150,14 @@ function renderDrafts() {
     remove.setAttribute('aria-label', draft.name + 'を削除');
     remove.title = '資料を削除';
     remove.append(icon('trash-2'));
-    row.append(open, updated, remove);
+    row.append(open);
+    if (draft.direct) {
+      open.title = draft.path;
+      const details = [draft.folder || '作業フォルダ', draft.count + '枚'];
+      row.append(element('span', details.join(' · '), 'lb source-details'), updated);
+    } else {
+      row.append(updated, remove);
+    }
     return row;
   }));
 }
@@ -123,45 +166,62 @@ function renderTemplates() {
   $('templates').replaceChildren(...templates.map(template => {
     const card = element('article', null, 'template');
     const actions = element('div');
-    const open = (path, name) => report(async () => {
+    const open = (path, name, useDefaultFont = false) => report(async () => {
       const response = await fetch(path);
       if (!response.ok) throw new Error('テンプレートを開けませんでした。');
-      loadDeck(await response.text(), name, { source: path });
+      const font = useDefaultFont ? await getSlideFont() : undefined;
+      loadDeck(await response.text(), name, { source: path, font });
       $('template-dialog').close();
     });
-    actions.append(button('新規作成', () => open(template.starter, '新しい資料.html'), 'btn'));
-    if (template.example) actions.append(button('サンプルを開く', () => open(template.example, 'サンプル.html'), 'btn'));
+    const create = button('', () => open(template.starter, '新しい資料.html', true), 'ib template-create');
+    create.setAttribute('aria-label', '新規作成');
+    create.title = '新規作成';
+    create.append(icon('plus'));
+    actions.append(create);
+    if (template.example) {
+      const example = button('サンプルを開く', () => open(template.example, 'サンプル.html'), 'btn action-link');
+      example.append(icon('arrow-right'));
+      actions.append(example);
+    }
     card.append(element('h3', template.name), element('p', template.description), actions);
     return card;
   }));
 }
 
 function loadDeck(html, name, values = {}) {
-  const parsed = openDocument(html);
+  const parsed = openDocument(html, { direct: values.direct });
+  applySlideFont(parsed.document, values.font);
   deck = {
     ...parsed,
     name,
     source: values.source ?? '/' + name,
     id: values.id,
     revision: values.revision,
+    path: values.path,
+    direct: Boolean(values.direct),
+    legacy: Boolean(values.legacy),
+    canUndo: Boolean(values.canUndo),
     change: 0,
     dirty: false,
     resources: createResources(templates),
+    sourcePptx: values.file ? { file: values.file, originals: parsed.slides.map(slide => slide.outerHTML) } : values.sourcePptx ?? null,
   };
   $('deck-name').textContent = name;
-  $('instruction').value = '';
   show('editor');
-  board.open();
+  board.open(values.selection);
+  setDeckLink(deck);
   showSaveState();
 }
 
-const board = createBoard({ getDeck: () => deck, onChange: changed, inform });
+const board = createBoard({ getDeck: () => deck, beforeChange: flushEdits, onChange: changed, undoSaved: undoDeck, inform, saveShortcut });
 
 function showSaveState() {
   if (!deck) return;
   const state = $('deck-state');
   state.textContent = deck.saving ? '保存中…' : deck.saveBlocked ? '保存を確認してください' :
-    deck.dirty ? '未保存の変更' : deck.id ? 'マイ資料に保存済み' : 'ブラウザで編集中';
+    deck.dirty ? '未保存の変更' : deck.direct ? '元のHTMLに保存済み' : deck.id ? 'マイ資料に保存済み' : '';
+  $('copy-deck-path').hidden = $('reload-deck').hidden = !deck.path;
+  board.syncUndo();
 }
 
 function queueSave(active) {
@@ -169,172 +229,208 @@ function queueSave(active) {
   if (!active.id || active.saveBlocked) return;
   active.saveTimer = setTimeout(() => {
     if (deck === active && active.dirty) report(() => saveDraft(active));
-  }, 900);
+  }, 600);
 }
 
-function changed() {
+function flushEdits() {
+  const active = deck;
+  if (active?.id && active.dirty && !active.saveBlocked) saveDraft(active).catch(error => inform(error.message));
+}
+
+function changed({ immediate = false } = {}) {
   deck.dirty = true;
   deck.change++;
-  $('proposal').hidden = true;
-  proposal = null;
   showSaveState();
-  queueSave(deck);
+  if (immediate) flushEdits();
+  else queueSave(deck);
 }
 
-async function saveDraft(active, manual = false) {
+function saveDraft(active, manual = false) {
   clearTimeout(active.saveTimer);
-  if (active.saving) {
-    await active.saving;
-    if (!active.dirty) return;
-    clearTimeout(active.saveTimer);
+  if (active.saving && active.queued === active.change) return active.saving;
+  if (!active.dirty && active.id) {
+    if (manual) inform(active.direct ? '元のHTMLに保存しました。' : 'マイ資料に保存しました。');
+    return Promise.resolve();
   }
-  if (!manual && !active.dirty) return;
+  if (!manual && !active.dirty) return Promise.resolve();
   const snapshot = active.change;
-  active.saving = (async () => {
-    const output = await active.resources.bundle(active.document, active.source, { keepTheme: true });
+  const document = active.document.cloneNode(true);
+  const pending = active.saving ?? Promise.resolve();
+  active.queued = snapshot;
+  const saving = pending.then(async () => {
+    const output = active.direct ? document : await active.resources.bundle(document, active.source, { keepTheme: true, onDisk: true });
     const path = active.id ? '/api/decks/' + active.id : '/api/decks';
     const saved = await api(path, active.id ? 'PUT' : 'POST', {
       html: serialize(output), name: active.name, revision: active.revision,
     });
-    active.id = saved.id;
-    active.revision = saved.revision;
-    active.saveBlocked = false;
+    const initial = !active.id;
+    Object.assign(active, saved, { saveBlocked: false });
     if (active.change === snapshot) active.dirty = false;
-    else queueSave(active);
-    if (manual) inform('マイ資料に保存しました。');
-  })();
-  $('save').disabled = true;
-  showSaveState();
-  try {
-    await active.saving;
-  } catch (error) {
+    if (deck === active) {
+      $('deck-name').textContent = saved.name;
+      if (initial) {
+        board.clearHistory();
+        setDeckLink(active);
+      }
+      if (manual) inform(active.direct ? '元のHTMLに保存しました。' : 'マイ資料に保存しました。');
+    }
+  }).catch(error => {
     active.saveBlocked = true;
     throw error;
-  } finally {
+  }).finally(() => {
+    if (active.saving !== saving) return;
     active.saving = null;
-    $('save').disabled = false;
+    if (deck === active) {
+      $('save').disabled = false;
+      showSaveState();
+    }
+  });
+  active.saving = saving;
+  if (deck === active) {
+    $('save').disabled = true;
     showSaveState();
+  }
+  return saving;
+}
+
+async function undoDeck() {
+  const active = deck;
+  if (!active?.id || active.undoing) return;
+  active.undoing = true;
+  board.syncUndo();
+  try {
+    if (active.dirty || active.saving) await saveDraft(active);
+    if (active !== deck || !active.canUndo) return;
+    const restored = await api('/api/decks/' + active.id + '/undo', 'POST', { revision: active.revision });
+    if (active === deck) {
+      loadDeck(restored.html, restored.name, { ...restored, sourcePptx: active.sourcePptx, selection: board.currentIndex() });
+    }
+  } finally {
+    active.undoing = false;
+    if (active === deck) board.syncUndo();
   }
 }
 
-async function exportDeck() {
+function saveShortcut(event) {
+  if (!deck || event.defaultPrevented || event.isComposing || (!event.metaKey && !event.ctrlKey) ||
+      event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return false;
+  event.preventDefault();
+  if (!event.repeat) $('save').click();
+  return true;
+}
+
+const slideView = $('slide-view-dialog');
+const slideViewFrame = $('slide-view-frame');
+const slideViewStatus = $('slide-view-status');
+let slideViewRequest = 0;
+
+async function openSlideView() {
+  const active = deck;
+  if (!active || slideView.open) return;
+  const request = ++slideViewRequest;
+  slideViewFrame.hidden = true;
+  slideViewStatus.textContent = 'スライドを読み込んでいます…';
+  slideView.showModal();
+  try {
+    const prepared = await active.resources.bundle(active.document, active.source, { temporary: true, preview: true });
+    if (!slideView.open || request !== slideViewRequest || deck !== active) return;
+    slideViewFrame.srcdoc = presentationFrame(prepared);
+    slideViewFrame.hidden = false;
+    slideViewStatus.textContent = '';
+  } catch {
+    if (slideView.open && request === slideViewRequest) slideViewStatus.textContent = 'スライドを表示できませんでした。';
+  }
+}
+
+$('open-slide-view').addEventListener('click', openSlideView);
+$('close-slide-view').addEventListener('click', () => slideView.close());
+slideView.addEventListener('close', () => {
+  if (slideView.open) return;
+  slideViewFrame.hidden = true;
+  slideViewFrame.removeAttribute('srcdoc');
+});
+slideViewFrame.addEventListener('load', () => {
+  if (slideViewFrame.hidden || !slideView.open) return;
+  slideViewFrame.contentDocument?.addEventListener('keydown', event => {
+    if (saveShortcut(event) || event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      slideView.close();
+    }
+  });
+});
+
+async function exportDeck(format) {
   const active = deck;
   const snapshot = active.change;
   const control = $('export');
+  const dialog = $('export-dialog');
+  const buttons = [...dialog.querySelectorAll('button')];
+  const status = $('export-status');
+  const title = { html: 'HTML', pptx: 'PowerPoint', pdf: 'PDF' }[format];
+  if (control.disabled || !title) return;
   control.disabled = true;
+  buttons.forEach(button => { button.disabled = true; });
+  dialog.setAttribute('aria-busy', 'true');
+  status.textContent = title + 'を作成しています…';
   try {
-    const output = await active.resources.bundle(active.document, active.source);
-    const file = URL.createObjectURL(new Blob([serialize(output)], { type: 'text/html;charset=utf-8' }));
+    let blob;
+    if (format === 'pptx' && active.sourcePptx) {
+      const { exportOriginalPowerPoint } = await import('./pptx-import.js');
+      blob = await exportOriginalPowerPoint(active.sourcePptx, active.slides);
+    }
+    if (!blob) {
+      const output = await active.resources.bundle(active.document, active.source, { temporary: format !== 'html' });
+      if (format === 'html') blob = new Blob([serialize(output)], { type: 'text/html;charset=utf-8' });
+      else {
+        const { exportSlides } = await import('./slide-export.js');
+        blob = await exportSlides(output, active.slides.length, format, (page, total) => {
+          status.textContent = title + 'を作成しています（' + page + ' / ' + total + '）…';
+        });
+      }
+    }
+    const file = URL.createObjectURL(blob);
     const download = element('a');
     download.href = file;
-    download.download = active.name.replace(/\.[^.]+$/, '') + '_編集済み.html';
+    download.download = active.name.replace(/\.[^.]+$/, '') + '_編集済み.' + format;
     download.click();
     setTimeout(() => URL.revokeObjectURL(file), 1000);
-    if (!active.id && active.change === snapshot) active.dirty = false;
-    inform('HTMLを書き出しました。');
+    if (format === 'html' && !active.id && active.change === snapshot) active.dirty = false;
+    dialog.close();
+    inform(title + 'を書き出しました。');
     showSaveState();
+  } catch {
+    status.textContent = title + 'を書き出せませんでした。もう一度お試しください。';
   } finally {
     control.disabled = false;
+    buttons.forEach(button => { button.disabled = false; });
+    dialog.removeAttribute('aria-busy');
   }
 }
 
-async function requestProposal() {
-  const active = deck;
-  const slide = board.currentIndex();
-  const snapshot = deck.change;
-  const fields = slideFields(deck.slides[slide]).map(field => ({
-    id: field.id, label: field.label, value: field.read(),
-  }));
-  if (fields.length > 24 || fields.some(field => field.value.length > 2000)) {
-    inform('AIに渡せるのは24欄まで、1欄につき2,000文字までです。');
-    return;
-  }
-
-  $('ai-submit').disabled = true;
-  $('proposal').hidden = true;
-  const instruction = $('instruction').value.trim();
-  const skillId = $('active-skill').value;
-  if (!instruction) {
-    $('ai-submit').disabled = false;
-    return;
-  }
-  $('ai-submit').textContent = '修正案を作成中…';
-  try {
-    const response = await api('/api/ai', 'POST', { fields, instruction, skillId: skillId || undefined });
-    if (active !== deck || slide !== board.currentIndex() || snapshot !== deck.change || skillId !== $('active-skill').value) {
-      inform('スライドが変わりました。必要な場合はAIにもう一度依頼してください。');
-      return;
-    }
-    proposal = { ...response, slide, snapshot };
-    const area = $('proposal');
-    area.hidden = false;
-    if (!proposal.edits.length) {
-      area.textContent = '変更案はありません。';
-      return;
-    }
-    const before = new Map(fields.map(field => [field.id, field]));
-    const list = element('ul');
-    for (const edit of proposal.edits) {
-      const field = before.get(edit.id);
-      if (!field) continue;
-      const entry = element('li');
-      entry.append(element('strong', field.label), element('div', '現在  ' + field.value), element('div', '提案  ' + edit.value));
-      list.append(entry);
-    }
-    area.replaceChildren(list, button('提案を適用', applyProposal, 'primary'), button('閉じる', () => {
-      area.hidden = true;
-      proposal = null;
-    }, 'quiet'));
-  } finally {
-    $('ai-submit').disabled = false;
-    $('ai-submit').textContent = 'AIに修正を依頼';
-  }
-}
-
-function applyProposal() {
-  if (!proposal || proposal.snapshot !== deck.change || proposal.slide !== board.currentIndex()) return;
-  const fields = new Map(slideFields(deck.slides[board.currentIndex()]).map(field => [field.id, field]));
-  for (const edit of proposal.edits) fields.get(edit.id)?.write(edit.value);
-  changed();
-  $('ai-dialog').close();
-  board.refresh();
-}
-
-async function startWorkspace(email) {
-  $('email').textContent = email;
-  $('email').title = email;
-  $('account').hidden = false;
+async function startWorkspace() {
   show('workspace');
   const response = await fetch('/slide-kit/templates.json');
   if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');
   templates = await response.json();
+  $('open-outline').disabled = !templates.length;
   renderTemplates();
-  await refreshDrafts();
-}
-
-async function signIn() {
-  const session = await api('/api/session');
-  if (session.email) return startWorkspace(session.email);
-  const script = element('script');
-  script.src = 'https://accounts.google.com/gsi/client';
-  script.addEventListener('error', () => {
-    $('google-button').textContent = 'Googleログインを読み込めませんでした。再読み込みしてください。';
-  });
-  script.addEventListener('load', () => {
-    window.google.accounts.id.initialize({
-      client_id: session.clientId,
-      nonce: session.nonce,
-      use_fedcm_for_button: true,
-      callback: ({ credential }) => report(async () => {
-        const account = await api('/api/login', 'POST', { credential });
-        await startWorkspace(account.email);
-      }),
-    });
-    window.google.accounts.id.renderButton($('google-button'), {
-      theme: 'outline', size: 'large', text: 'continue_with', locale: 'ja',
-    });
-  });
-  document.head.append(script);
+  await Promise.all([refreshDrafts(), outline.refreshList()]);
+  const link = new URL(location.href);
+  const outlineId = link.searchParams.get('outline');
+  const deckId = link.searchParams.get('deck');
+  const file = link.searchParams.get('f');
+  const relativeFile = link.searchParams.get('w');
+  if (outlineId) {
+    await outline.open(outlineId);
+    link.searchParams.delete('outline');
+    history.replaceState(history.state, '', link);
+  } else if (file || relativeFile) {
+    await loadSource(file || relativeFile, file ? 'f' : 'w');
+    if (link.searchParams.get('view') === '1') await openSlideView();
+  } else if (deckId) {
+    await loadSavedDeck(deckId);
+  }
 }
 
 function report(action) {
@@ -344,23 +440,40 @@ function report(action) {
 $('draft-search').addEventListener('input', renderDrafts);
 $('draft-search').addEventListener('keydown', event => {
   if (event.key !== 'Enter' || event.isComposing) return;
+  const value = $('draft-search').value.trim().replace(/^['"]|['"]$/g, '');
+  if (/^(?:\/|~\/|file:\/\/)/.test(value)) {
+    event.preventDefault();
+    report(() => loadSource(value.startsWith('file:') ? decodeURIComponent(new URL(value).pathname) : value));
+    return;
+  }
   const matches = $('drafts').querySelectorAll('[data-open-draft]');
   if (matches.length === 1) matches[0].click();
 });
 $('open-templates').addEventListener('click', () => $('template-dialog').showModal());
 $('close-templates').addEventListener('click', () => $('template-dialog').close());
 $('back').addEventListener('click', () => report(goHome));
-$('logout').addEventListener('click', () => report(async () => {
-  if (!await leaveEditor()) return;
-  await api('/api/logout', 'POST');
-  window.google?.accounts.id.disableAutoSelect();
-  deck = null;
-  location.reload();
-}));
 $('html-file').addEventListener('change', event => report(async () => {
   const [file] = event.target.files;
   event.target.value = '';
   if (!file || !confirmLeaving()) return;
+  if (/\.pptx$/i.test(file.name)) {
+    inform('PowerPointを読み込んでいます…');
+    const { importPowerPoint } = await import('./pptx-import.js');
+    const imported = await importPowerPoint(file);
+    loadDeck(imported.html, imported.name, { source: imported.source, file });
+    inform(imported.failedSlides
+      ? 'PowerPointを開きました。' + imported.failedSlides + 'ページで表示を確認してください。'
+      : 'PowerPointを開きました。メッセージラインから骨子を見直せます。');
+    return;
+  }
+  if (/\.pdf$/i.test(file.name)) {
+    inform('PDFを読み込んでいます…');
+    const { importPdf } = await import('./pdf-import.js');
+    const imported = await importPdf(file);
+    loadDeck(imported.html, imported.name, { source: imported.source });
+    inform('PDFを開きました。');
+    return;
+  }
   if (file.size > 12 * 1024 * 1024) throw new Error('読み込めるHTMLは12 MBまでです。');
   loadDeck(await file.text(), file.name);
 }));
@@ -371,44 +484,36 @@ $('asset-folder').addEventListener('change', event => {
   board.refreshPreviews();
 });
 $('save').addEventListener('click', () => report(() => saveDraft(deck, true)));
-$('export').addEventListener('click', () => report(exportDeck));
-async function refreshSkillChoices(keepSelection = false) {
-  const select = $('active-skill');
-  const current = keepSelection ? select.value : '';
-  select.replaceChildren(new Option('スキルを使わない', ''));
-  const skills = await api('/api/skills');
-  select.append(...skills.map(skill => new Option(skill.name, skill.id)));
-  if (skills.some(skill => skill.id === current)) select.value = current;
+$('export').addEventListener('click', () => {
+  $('export-status').textContent = '';
+  $('export-dialog').showModal();
+});
+$('close-export').addEventListener('click', () => $('export-dialog').close());
+$('export-dialog').addEventListener('cancel', event => { if ($('export').disabled) event.preventDefault(); });
+for (const button of $('export-dialog').querySelectorAll('[data-export-format]')) {
+  button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
-
+const getSlideFont = setupSlideDefaults(api);
+const outline = setupOutline({ api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, getSlideFont, inform });
 setupSkills(api);
-$('skills-dialog').addEventListener('close', () => {
-  if ($('ai-dialog').open) report(() => refreshSkillChoices(true));
-});
-$('active-skill').addEventListener('change', () => {
-  $('proposal').hidden = true;
-  proposal = null;
-});
-$('open-ai').addEventListener('click', () => {
-  const index = board.currentIndex();
-  $('ai-target').textContent = (index + 1) + 'ページ目';
-  $('proposal').hidden = true;
-  proposal = null;
-  $('ai-dialog').showModal();
-  report(refreshSkillChoices);
-});
-$('close-ai').addEventListener('click', () => $('ai-dialog').close());
-$('ai-form').addEventListener('submit', event => {
-  event.preventDefault();
-  requestProposal().catch(error => {
-    const outcome = $('proposal');
-    outcome.hidden = false;
-    outcome.textContent = error.message;
-  });
-});
+$('copy-deck-path').addEventListener('click', () => report(async () => {
+  if (!deck?.path) return;
+  await navigator.clipboard.writeText(deck.path);
+  inform('HTMLのパスをコピーしました。');
+}));
+$('reload-deck').addEventListener('click', () => report(async () => {
+  const active = deck;
+  if (!active?.id) return;
+  if (active.saving) await active.saving;
+  if (active === deck && confirmLeaving()) await loadSavedDeck(active.id, active.sourcePptx);
+}));
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.pointer = ''; }, true);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Tab') delete document.documentElement.dataset.pointer;
+}, true);
 window.addEventListener('beforeunload', event => {
   if (!deck?.dirty) return;
   event.preventDefault();
   event.returnValue = '';
 });
-signIn().catch(error => { $('google-button').replaceChildren(element('p', error.message)); });
+report(startWorkspace);
