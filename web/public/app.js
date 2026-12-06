@@ -169,6 +169,7 @@ function loadDeck(html, name, values = {}) {
     id: values.id,
     revision: values.revision,
     path: values.path,
+    projectRoot: values.projectRoot,
     direct: Boolean(values.direct),
     legacy: Boolean(values.legacy),
     canUndo: Boolean(values.canUndo),
@@ -484,8 +485,42 @@ const templateLibrary = setupTemplates({
     $('open-outline').disabled = !templates.length;
   },
 });
+const cliGuide = $('cli-guide');
+const copyCliCommand = $('copy-cli-command');
+
+function showCliCopied(copied) {
+  copyCliCommand.querySelector('.icon-copy').hidden = copied;
+  copyCliCommand.querySelector('.icon-check').hidden = !copied;
+  copyCliCommand.setAttribute('aria-label', copied ? 'コピー済み' : 'コマンドをコピー');
+}
+
+function openCliGuide(path, projectRoot) {
+  showCliCopied(false);
+  $('cli-copy-error').textContent = '';
+  $('cli-save-first').hidden = Boolean(path);
+  $('cli-guide-steps').hidden = !path;
+  if (path) {
+    const directory = projectRoot ?? (path.slice(0, path.lastIndexOf('/')) || '/');
+    const escaped = directory.replaceAll("'", "'\\''");
+    $('cli-command').textContent = "cd '" + escaped + "'";
+    $('cli-file').textContent = path.slice(directory === '/' ? 1 : directory.length + 1);
+  }
+  cliGuide.showModal();
+}
+
 const outline = setupOutline({
-  api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, inform,
+  api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, inform, openCliGuide,
+});
+$('cli-deck').addEventListener('click', () => { if (deck) openCliGuide(deck.path, deck.projectRoot); });
+$('close-cli-guide').addEventListener('click', () => cliGuide.close());
+copyCliCommand.addEventListener('click', async () => {
+  $('cli-copy-error').textContent = '';
+  try {
+    await navigator.clipboard.writeText($('cli-command').textContent);
+    showCliCopied(true);
+  } catch {
+    $('cli-copy-error').textContent = 'コピーできませんでした。';
+  }
 });
 $('copy-deck-path').addEventListener('click', () => report(async () => {
   if (!deck?.path) return;

@@ -69,7 +69,7 @@ export function createSourceFiles(dataDirectory, projectRoots) {
     const id = 'file-' + digest(path).slice(0, 32);
     files.set(id, { location, path });
     const base = '/api/source-assets/' + location.key + '/' + encodePath(rel);
-    return { id, path, name: basename(path), folder: relative(location.root, resolve(path, '..')),
+    return { id, path, name: basename(path), projectRoot: location.root, folder: relative(location.root, resolve(path, '..')),
       updatedAt: info.mtime.toISOString(), source: base, count: source.count, direct: true, legacy: Boolean(source.legacy),
       html: source.html, revision: digest(raw), sourceHtml: raw, writePath: actualPath, mode: info.mode & 0o777 };
   }

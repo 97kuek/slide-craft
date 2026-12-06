@@ -35,12 +35,14 @@ function outlineDocument(starter, pages, title) {
   return serialize(document);
 }
 
-export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform }) {
+export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, openCliGuide }) {
   const dialog = $('outline-dialog');
   const input = $('outline-input');
   const name = $('outline-name');
   const addPage = $('add-outline-page');
   const copyPath = $('copy-outline-path');
+  const reload = $('reload-outline');
+  const cli = $('cli-outline');
   const draft = $('outline-pages');
   const history = $('outline-history');
   const status = $('outline-status');
@@ -206,6 +208,9 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform }
     $('reset-outline').disabled = loading || !!active?.openingBoard;
     copyPath.hidden = !active?.path;
     copyPath.disabled = locked;
+    reload.hidden = !active?.path;
+    reload.disabled = locked;
+    cli.disabled = locked;
     undoPage.hidden = !active?.deletedPage;
     undoPage.disabled = locked;
     $('outline-template-choice').hidden = !pages.length || getTemplates().length < 2;
@@ -332,6 +337,16 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform }
   $('close-outline').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { saveNow().catch(() => {}).then(refreshList); });
   $('outline-open-board').addEventListener('click', openBoard);
+  reload.addEventListener('click', () => {
+    if (!active?.path || active.saving) return;
+    if (unsaved(active) && !window.confirm('この画面の未保存の変更を破棄して、保存済みの骨子を開きますか？')) return;
+    const session = active;
+    clearTimeout(session.timer);
+    open(session.id, true).then(opened => {
+      if (!opened && session === active && unsaved(session)) queueSave(session);
+    });
+  });
+  cli.addEventListener('click', () => { if (active) openCliGuide(active.path); });
   undoPage.addEventListener('click', () => {
     if (!active?.deletedPage || undoPage.disabled) return;
     const { page, index } = active.deletedPage;

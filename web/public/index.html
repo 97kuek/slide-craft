@@ -40,6 +40,7 @@
       <div class="board-tools" aria-label="資料の操作">
         <button class="btn slide-view-button" id="open-slide-view" type="button" aria-label="スライド表示" title="スライド表示" aria-haspopup="dialog"><span class="icon icon-presentation" aria-hidden="true"></span><span>スライド表示</span></button>
         <label class="ib file-button" title="素材フォルダを追加"><span class="icon icon-folder-plus" aria-hidden="true"></span><span class="sr-only">素材フォルダを追加</span><input id="asset-folder" type="file" webkitdirectory multiple></label>
+        <button class="ib" id="cli-deck" type="button" aria-label="CLIで編集" title="CLIで編集" aria-haspopup="dialog"><span class="icon icon-terminal" aria-hidden="true"></span></button>
         <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存（⌘S / Ctrl+S）" aria-keyshortcuts="Meta+S Control+S"><span class="icon icon-save" aria-hidden="true"></span></button>
         <button class="ib" id="undo-page-action" type="button" aria-label="編集を元に戻す" title="編集を元に戻す（⌘Z / Ctrl+Z）" aria-keyshortcuts="Meta+Z Control+Z" disabled><span class="icon icon-undo-2" aria-hidden="true"></span></button>
         <button class="ib" id="copy-deck-path" type="button" aria-label="HTMLのパスをコピー" title="HTMLのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
@@ -103,6 +104,8 @@
       <div class="outline-toolbar">
         <p id="outline-save-status" class="note" role="status"></p>
         <button id="retry-outline-save" type="button" hidden></button>
+        <button id="cli-outline" type="button" class="icon-control" aria-label="CLIで編集" title="CLIで編集" aria-haspopup="dialog"><span class="icon icon-terminal" aria-hidden="true"></span></button>
+        <button id="reload-outline" type="button" class="icon-control" aria-label="骨子を開き直す" title="骨子を開き直す" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
         <button id="copy-outline-path" type="button" class="icon-control" aria-label="骨子ファイルのパスをコピー" title="骨子ファイルのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
         <button id="reset-outline" type="button" class="icon-control" aria-label="新しい骨子" title="新しい骨子" hidden><span class="icon icon-plus" aria-hidden="true"></span></button>
         <button class="icon-control" id="close-outline" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
@@ -171,6 +174,24 @@
         </div>
       </form>
       <p id="template-status" class="note" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="cli-guide" class="app-dialog" aria-labelledby="cli-title">
+    <header class="flow-heading">
+      <h2 id="cli-title">CLIで編集</h2>
+      <button id="close-cli-guide" class="icon-control" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+    </header>
+    <div class="cli-guide-body">
+      <p id="cli-save-first">資料を保存すると、起動場所が表示されます。</p>
+      <div id="cli-guide-steps" hidden>
+        <div class="cli-command-row">
+          <code id="cli-command"></code>
+          <button id="copy-cli-command" class="icon-control" type="button" aria-label="コマンドをコピー" title="コマンドをコピー"><span class="icon icon-copy" aria-hidden="true"></span><span class="icon icon-check" aria-hidden="true" hidden></span></button>
+        </div>
+        <p class="cli-launch">移動したフォルダで <code>claude</code> または <code>codex</code> を起動</p>
+        <p class="cli-target"><span>対象</span><code id="cli-file"></code></p>
+        <p id="cli-copy-error" class="note" role="status"></p>
+      </div>
     </div>
   </dialog>
 </main>

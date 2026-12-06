@@ -181,10 +181,10 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .storyboard .home-actions .btn{gap:6px}
 .storyboard-home .stage{padding-top:14px}
 .outline-list{margin-bottom:12px}
-#template-settings{width:min(680px,calc(100% - 24px));padding:0;box-shadow:0 14px 45px rgb(37 28 61 / .12)}
+#template-settings,#cli-guide{width:min(680px,calc(100% - 24px));padding:0;box-shadow:0 14px 45px rgb(37 28 61 / .12)}
 #template-settings[open]{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
-#template-settings .flow-heading{padding:10px 16px}
-#template-settings .flow-heading h2 .flow-heading h2{margin:0}
+#template-settings .flow-heading,#cli-guide .flow-heading{padding:10px 16px}
+#template-settings .flow-heading h2,#cli-guide .flow-heading h2{margin:0}
 .template-settings-content{min-height:0;overflow:auto;padding:10px 16px 14px}
 .template-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--line)}
 .template-row h3,.template-row p{overflow-wrap:anywhere}
@@ -205,11 +205,25 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .home-file-controls{max-width:980px;margin:7px auto 0;padding-inline:2px}
 #open-local-file{padding:4px 6px;font-size:.83rem}
 .template-delete{margin-inline-start:auto;color:#8b3d35}
+#cli-guide{width:min(430px,calc(100% - 24px))}
+#cli-guide .flow-heading{padding:7px 12px}
+#cli-guide .flow-heading h2{font-size:1rem}
+.cli-guide-body{padding:10px 12px 12px}
+.cli-guide-body p{font-size:.83rem}
+#cli-guide-steps{display:grid;gap:7px}
+.cli-command-row{display:flex;align-items:center;gap:8px;padding:4px 5px 4px 9px;border-radius:6px;background:var(--canvas)}
+#cli-command{flex:1;min-width:0;overflow-wrap:anywhere;user-select:all}
+#copy-cli-command{height:28px;width:28px;background:transparent}
+#copy-cli-command:hover{background:var(--pale)}
+.cli-target{display:flex;gap:7px;align-items:baseline}
+.cli-target span{flex:none}
+#cli-file{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+#cli-copy-error:empty{display:none}
 @media(max-width:640px){
   .storyboard .home-actions{flex:none;gap:4px}
   .storyboard .home-actions button{padding-inline:6px}
   .template-actions{gap:1px}
-  #template-settings .flow-heading,.template-settings-content{padding-inline:12px}
+  #template-settings .flow-heading,#cli-guide .flow-heading,.template-settings-content,.cli-guide-body{padding-inline:12px}
   .template-row{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
 }
 @media(max-width:450px){

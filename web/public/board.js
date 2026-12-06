@@ -539,7 +539,7 @@ export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform
   }
 
   function keyNavigation(event) {
-    if ($('editor').hidden || $('export-dialog').open) return;
+    if ($('editor').hidden || $('export-dialog').open || $('cli-guide').open) return;
     if (saveShortcut(event) || $('slide-view-dialog').open || event.defaultPrevented) return;
     const editable = event.target.closest?.('[contenteditable], input, textarea');
     if (zoomed != null && event.key === 'Escape' && !editable) {
