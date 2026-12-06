@@ -1,10 +1,8 @@
 import { openDocument, presentationFrame, serialize } from './document.js';
 import { createBoard, icon } from './board.js';
 import { createResources } from './resources.js';
-import { setupSkills } from './skills-ui.js';
 import { setupOutline } from './outline-ui.js';
-import { setupSlideDefaults } from './defaults-ui.js';
-import { applySlideFont } from './slide-defaults.js';
+import { setupTemplates } from './template-library.js';
 
 const $ = id => document.getElementById(id);
 const notice = $('notice');
@@ -130,7 +128,7 @@ function renderDrafts() {
     : '';
   $('source-folder').hidden = !$('source-folder').textContent;
   if (!matches.length) {
-    const message = query ? '一致する資料がありません。' : '保存した資料がここに表示されます。';
+    const message = query ? '一致する資料がありません。' : 'HTML・PowerPoint・PDFをここにドロップして開けます。';
     $('drafts').replaceChildren(element('p', message, 'lb list-empty'));
     return;
   }
@@ -162,35 +160,8 @@ function renderDrafts() {
   }));
 }
 
-function renderTemplates() {
-  $('templates').replaceChildren(...templates.map(template => {
-    const card = element('article', null, 'template');
-    const actions = element('div');
-    const open = (path, name, useDefaultFont = false) => report(async () => {
-      const response = await fetch(path);
-      if (!response.ok) throw new Error('テンプレートを開けませんでした。');
-      const font = useDefaultFont ? await getSlideFont() : undefined;
-      loadDeck(await response.text(), name, { source: path, font });
-      $('template-dialog').close();
-    });
-    const create = button('', () => open(template.starter, '新しい資料.html', true), 'ib template-create');
-    create.setAttribute('aria-label', '新規作成');
-    create.title = '新規作成';
-    create.append(icon('plus'));
-    actions.append(create);
-    if (template.example) {
-      const example = button('サンプルを開く', () => open(template.example, 'サンプル.html'), 'btn action-link');
-      example.append(icon('arrow-right'));
-      actions.append(example);
-    }
-    card.append(element('h3', template.name), element('p', template.description), actions);
-    return card;
-  }));
-}
-
 function loadDeck(html, name, values = {}) {
   const parsed = openDocument(html, { direct: values.direct });
-  applySlideFont(parsed.document, values.font);
   deck = {
     ...parsed,
     name,
@@ -410,11 +381,7 @@ async function exportDeck(format) {
 
 async function startWorkspace() {
   show('workspace');
-  const response = await fetch('/slide-kit/templates.json');
-  if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');
-  templates = await response.json();
-  $('open-outline').disabled = !templates.length;
-  renderTemplates();
+  await templateLibrary.load();
   await Promise.all([refreshDrafts(), outline.refreshList()]);
   const link = new URL(location.href);
   const outlineId = link.searchParams.get('outline');
@@ -449,13 +416,10 @@ $('draft-search').addEventListener('keydown', event => {
   const matches = $('drafts').querySelectorAll('[data-open-draft]');
   if (matches.length === 1) matches[0].click();
 });
-$('open-templates').addEventListener('click', () => $('template-dialog').showModal());
-$('close-templates').addEventListener('click', () => $('template-dialog').close());
 $('back').addEventListener('click', () => report(goHome));
-$('html-file').addEventListener('change', event => report(async () => {
-  const [file] = event.target.files;
-  event.target.value = '';
-  if (!file || !confirmLeaving()) return;
+async function openFile(file) {
+  if (!file || !/\.(?:html?|pptx|pdf)$/i.test(file.name) || !confirmLeaving()) return;
+  templateLibrary.close();
   if (/\.pptx$/i.test(file.name)) {
     inform('PowerPointを読み込んでいます…');
     const { importPowerPoint } = await import('./pptx-import.js');
@@ -463,7 +427,7 @@ $('html-file').addEventListener('change', event => report(async () => {
     loadDeck(imported.html, imported.name, { source: imported.source, file });
     inform(imported.failedSlides
       ? 'PowerPointを開きました。' + imported.failedSlides + 'ページで表示を確認してください。'
-      : 'PowerPointを開きました。メッセージラインから骨子を見直せます。');
+      : 'PowerPointを開きました。');
     return;
   }
   if (/\.pdf$/i.test(file.name)) {
@@ -476,7 +440,27 @@ $('html-file').addEventListener('change', event => report(async () => {
   }
   if (file.size > 12 * 1024 * 1024) throw new Error('読み込めるHTMLは12 MBまでです。');
   loadDeck(await file.text(), file.name);
-}));
+}
+
+$('html-file').addEventListener('change', event => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  report(() => openFile(file));
+});
+$('workspace').addEventListener('dragover', event => {
+  if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+});
+$('workspace').addEventListener('drop', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  const [file] = event.dataTransfer.files;
+  if (file && !/\.(?:html?|pptx|pdf)$/i.test(file.name)) {
+    inform('HTML・PowerPoint・PDFのファイルを選んでください。');
+    return;
+  }
+  report(() => openFile(file));
+});
+
 $('asset-folder').addEventListener('change', event => {
   deck.resources.addFiles(event.target.files);
   event.target.value = '';
@@ -493,9 +477,16 @@ $('export-dialog').addEventListener('cancel', event => { if ($('export').disable
 for (const button of $('export-dialog').querySelectorAll('[data-export-format]')) {
   button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
-const getSlideFont = setupSlideDefaults(api);
-const outline = setupOutline({ api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, getSlideFont, inform });
-setupSkills(api);
+const templateLibrary = setupTemplates({
+  api, openDeck: loadDeck,
+  onTemplates(items) {
+    templates = items;
+    $('open-outline').disabled = !templates.length;
+  },
+});
+const outline = setupOutline({
+  api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, inform,
+});
 $('copy-deck-path').addEventListener('click', () => report(async () => {
   if (!deck?.path) return;
   await navigator.clipboard.writeText(deck.path);

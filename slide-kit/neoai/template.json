@@ -1,5 +1,5 @@
 {
-  "name": "neoAI 提案資料",
+  "name": "neoAIテンプレート",
   "description": "表紙とメッセージラインから提案資料を組み立てる。",
   "starter": "starter.html",
   "stylesheets": [

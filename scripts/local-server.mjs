@@ -7,6 +7,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { maxDeckBytes, openLocalWorkspace, recordId, WorkspaceError } from './local-store.mjs';
+import { inspectSource } from './source-html.mjs';
 import { createSourceFiles } from './source-files.mjs';
 import { createDeckHistory } from './deck-history.mjs';
 import { compatibilityPaths, legacyRoute } from './legacy-routes.mjs';
@@ -87,11 +88,17 @@ async function api(request, response, store, sources, history, path, search) {
   const method = request.method;
   const sourceId = resource === 'decks' && /^file-[0-9a-f]{32}$/.test(id ?? '');
   if (id !== undefined && !sourceId && !recordId.test(id)) throw missing();
-  if (extra !== undefined && !(resource === 'decks' && id && extra === 'undo' && method === 'POST' &&
-      path === '/api/decks/' + id + '/undo')) throw missing();
+  const historyAction = resource === 'decks' && id && extra === 'undo' && method === 'POST' &&
+    path === '/api/decks/' + id + '/' + extra;
+  if (resource === 'templates' && id && method === 'GET' && path === '/api/templates/' + id + '/html') {
+    const template = required(store.template(id));
+    response.writeHead(200, { ...headers, 'content-type': 'text/plain; charset=utf-8' });
+    return response.end(template.html);
+  }
+  if (extra !== undefined && !historyAction) throw missing();
 
   if (resource === 'decks') {
-    if (extra === 'undo') {
+    if (historyAction) {
       const body = await bodyOf(request, 1024);
       return json(response, 200, await history.undo(id, body.revision));
     }
@@ -121,23 +128,24 @@ async function api(request, response, store, sources, history, path, search) {
     }
   }
 
-  if (resource === 'skills') {
-    if (!id && method === 'GET') return json(response, 200, store.listSkills());
-    if (id && method === 'GET') return json(response, 200, required(store.skill(id)));
+  if (resource === 'templates') {
+    if (!id && method === 'GET') return json(response, 200, store.listTemplates());
+    if (id && method === 'GET') return json(response, 200, required(store.template(id)));
     if ((!id && method === 'POST') || (id && method === 'PUT')) {
-      const body = await bodyOf(request, 64 * 1024);
-      return json(response, id ? 200 : 201, store.saveSkill(id ?? randomUUID(), id ? body : { ...body, revision: 0 }));
+      const body = await bodyOf(request, maxDeckBytes * 2 + 4096);
+      const source = typeof body?.html === 'string' && inspectSource(body.html, { sameParent: true });
+      if (!source || source.legacy || !source.count) {
+        throw new WorkspaceError(400, 'スライドを含むHTMLを選んでください。');
+      }
+      const saved = store.saveTemplate(id ?? randomUUID(), { ...body, revision: id ? body.revision : 0 });
+      return json(response, id ? 200 : 201, saved);
     }
     if (id && method === 'DELETE') {
-      store.deleteSkill(id);
+      store.deleteTemplate(id);
       return json(response, 200, { deleted: true });
     }
   }
 
-  if (resource === 'slide-defaults' && !id) {
-    if (method === 'GET') return json(response, 200, store.preferences());
-    if (method === 'PUT') return json(response, 200, store.savePreferences(await bodyOf(request, 1024)));
-  }
   throw missing();
 }
 

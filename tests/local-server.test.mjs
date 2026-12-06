@@ -59,7 +59,7 @@ test('local decks are regular HTML files and detect edits outside the browser', 
   await assert.rejects(readFile(saved.path), { code: 'ENOENT' });
 });
 
-test('manual outlines, skill files and font settings survive restarting the local server', async t => {
+test('outlines and named templates survive restarting the local server', async t => {
   const app = await harness(t);
   const outlinePath = '/api/outline-drafts/' + randomUUID();
   const outline = { title: '研究報告', input: '検証条件を共有する', template: 'neoai',
@@ -69,24 +69,36 @@ test('manual outlines, skill files and font settings survive restarting the loca
   const saved = await save.json();
   assert.equal(JSON.parse(await readFile(saved.path)).title, outline.title);
   assert.equal((await app.send(outlinePath, 'PUT', outline)).status, 409);
-  const skill = { name: '研究発表', markdown: '---\nname: 研究発表\n---\n根拠を確認する。' };
-  const createdSkill = await app.send('/api/skills', 'POST', skill);
-  assert.equal(createdSkill.status, 201);
-  const skillPath = '/api/skills/' + (await createdSkill.json()).id;
-  assert.equal((await app.send('/api/slide-defaults', 'PUT', { font: 'noto-sans-jp' })).status, 200);
+  const template = { name: ' 研究室 ', description: ' 進捗共有 ', html: '<section class="slide">研究</section>' };
+  for (const invalid of [{ ...template, name: ' ' }, { ...template, description: ' ' },
+    { name: template.name, html: template.html }]) {
+    assert.equal((await app.send('/api/templates', 'POST', invalid)).status, 400);
+  }
+  const created = await app.send('/api/templates', 'POST', template);
+  assert.equal(created.status, 201);
+  const { id, name, description, revision } = await created.json();
+  assert.equal(name, '研究室');
+  assert.equal(description, '進捗共有');
+  const templatePath = '/api/templates/' + id;
+  assert.equal((await app.send(templatePath, 'PUT', { ...template, description: '', revision })).status, 400);
   await app.restart();
   assert.equal((await (await app.get(outlinePath)).json()).pages[0].title, '背景');
-  assert.equal((await (await app.get(skillPath)).json()).markdown, skill.markdown);
-  assert.deepEqual(await (await app.get('/api/slide-defaults')).json(), { font: 'noto-sans-jp' });
+  assert.deepEqual(await (await app.get('/api/templates')).json(), [{ id, name, description }]);
+  const source = await app.get(templatePath + '/html');
+  assert.equal(source.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(await source.text(), template.html);
   assert.equal((await app.send(outlinePath, 'DELETE')).status, 200);
-  assert.equal((await app.send(skillPath, 'DELETE')).status, 200);
+  assert.equal((await app.send(templatePath, 'DELETE')).status, 200);
+
 });
 
 test('server rejects non-local origins and no longer exposes cloud routes', async t => {
   const app = await harness(t);
   assert.equal((await app.get('/api/decks', { origin: 'https://other.example' })).status, 403);
   assert.equal((await app.get('/api/decks', { 'sec-fetch-site': 'cross-site' })).status, 403);
-  assert.equal((await app.send('/api/slide-defaults', 'PUT', { font: 'noto-sans-jp' }, 'https://other.example')).status, 403);
+  assert.equal((await app.send('/api/templates', 'POST', {}, 'https://other.example')).status, 403);
+  assert.equal((await app.get('/api/skills')).status, 404);
+  assert.equal((await app.get('/api/slide-defaults')).status, 404);
   assert.equal((await app.get('/api/session')).status, 404);
   assert.equal((await app.get('/api/mcp-tokens')).status, 404);
   assert.equal((await app.get('/mcp')).status, 404);

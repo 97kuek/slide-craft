@@ -68,7 +68,7 @@ function legacySlides(data) {
   }).join('\n');
 }
 
-export function inspectSource(html) {
+export function inspectSource(html, { sameParent = false } = {}) {
   if (!/(?:section\b|sb-data)/i.test(html) && !html.includes(emptyMarker)) return null;
   const { sections, legacy } = structure(html);
   if (legacy) {
@@ -78,6 +78,7 @@ export function inspectSource(html) {
       '</head><body><div class="deck">' + legacySlides(data) + emptyMarker + '</div></body></html>' };
   }
   if (!sections.length && !html.includes(emptyMarker)) return null;
+  if (sameParent && !sections.every(section => section.parentNode === sections[0].parentNode)) return null;
   return { count: sections.length, html };
 }
 

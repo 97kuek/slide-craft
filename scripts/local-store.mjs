@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { slideFonts } from '../web/public/slide-defaults.js';
 
 export const maxDeckBytes = 12 * 1024 * 1024;
 export const recordId = /^(?:legacy|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
@@ -44,10 +43,9 @@ export function openLocalWorkspace(directory) {
   const root = resolve(directory);
   const decks = join(root, 'decks');
   const outlines = join(root, 'outlines');
-  const skills = join(root, 'skills');
+  const templates = join(root, 'templates');
   const trash = join(root, 'trash');
-  const defaultsFile = join(root, 'settings.json');
-  for (const folder of [root, decks, outlines, skills, trash]) mkdirSync(folder, { recursive: true, mode: 0o700 });
+  for (const folder of [root, decks, outlines, templates, trash]) mkdirSync(folder, { recursive: true, mode: 0o700 });
 
   function deckInfo(id) {
     const folder = join(decks, id);
@@ -150,23 +148,14 @@ export function openLocalWorkspace(directory) {
     });
   }
 
-  function saveSkill(id, body) {
-    if (!bounded(body?.name, 80) || !body.name.trim() || !bounded(body.markdown, 14000) || !body.markdown.trim()) {
-      throw invalid('スキル名と指示本文を入力してください。');
+  function saveTemplate(id, body) {
+    validateDeck(body);
+    if (!bounded(body.name, 80) || !body.name.trim() || !bounded(body.description, 180) || !body.description.trim()) {
+      throw invalid('テンプレート名と説明を入力してください。');
     }
-    return saveRecord(skills, id, body.revision, { name: body.name.trim(), markdown: body.markdown });
-  }
-
-  function preferences() {
-    const text = read(defaultsFile);
-    const font = text === null ? null : JSON.parse(text).font;
-    return { font: slideFonts.some(option => option.id === font) ? font : 'template' };
-  }
-
-  function savePreferences(body) {
-    if (!slideFonts.some(option => option.id === body?.font)) throw invalid('一覧からフォントを選んでください。');
-    writeAtomic(defaultsFile, JSON.stringify({ font: body.font }, null, 2) + '\n');
-    return preferences();
+    return saveRecord(templates, id, body.revision, {
+      name: body.name.trim(), description: body.description.trim(), html: body.html,
+    });
   }
 
   return {
@@ -175,9 +164,8 @@ export function openLocalWorkspace(directory) {
       ({ id, name: (title || pages[0]?.title || input || turns[0]?.content || '無題の骨子').trim().slice(0, 80), updatedAt })),
     outline: id => readRecord(outlines, id), saveOutline,
     deleteOutline: id => remove(outlines, id + '.json'),
-    listSkills: () => listRecords(skills).map(({ id, name, updatedAt }) => ({ id, name, updatedAt })),
-    skill: id => readRecord(skills, id), saveSkill,
-    deleteSkill: id => remove(skills, id + '.json'),
-    preferences, savePreferences,
+    listTemplates: () => listRecords(templates).map(({ id, name, description }) => ({ id, name, description })),
+    template: id => readRecord(templates, id), saveTemplate,
+    deleteTemplate: id => remove(templates, id + '.json'),
   };
 }

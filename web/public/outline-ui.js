@@ -35,7 +35,7 @@ function outlineDocument(starter, pages, title) {
   return serialize(document);
 }
 
-export function setupOutline({ api, getTemplates, openDeck, dateFormat, getSlideFont, inform }) {
+export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform }) {
   const dialog = $('outline-dialog');
   const input = $('outline-input');
   const name = $('outline-name');
@@ -94,9 +94,10 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, getSlide
         row.append(button, time, remove);
         return row;
       }));
-      if (!records.length) list.append(element('p', '保存した骨子はありません。', 'lb list-empty'));
+      list.closest('.outline-list').hidden = !records.length;
     } catch {
       if (request !== listRequest) return;
+      list.closest('.outline-list').hidden = false;
       const button = element('button', '骨子の一覧を再読み込み', 'quiet');
       button.type = 'button';
       button.addEventListener('click', refreshList);
@@ -312,11 +313,11 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, getSlide
     refreshControls();
     try {
       await saveNow(session);
-      const [response, font] = await Promise.all([fetch(template.starter), getSlideFont()]);
+      const response = await fetch(template.starter);
       if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');
       const name = (session.title || session.pages[0].title).trim().replace(/[\\/:*?"<>|]/g, ' ').slice(0, 90);
       if (!dialog.open) return;
-      openDeck(outlineDocument(await response.text(), session.pages, name), name + '.html', { source: template.starter, font });
+      openDeck(outlineDocument(await response.text(), session.pages, name), name + '.html', { source: template.starter });
       dialog.close();
     } catch (error) {
       status.textContent = error.message;
