@@ -1,6 +1,7 @@
 import { openDocument, serialize, slideFields } from './document.js';
 import { createBoard, icon } from './board.js';
 import { createResources } from './resources.js';
+import { setupSkills } from './skills-ui.js';
 
 const $ = id => document.getElementById(id);
 const notice = $('notice');
@@ -252,14 +253,15 @@ async function requestProposal() {
   $('ai-submit').disabled = true;
   $('proposal').hidden = true;
   const instruction = $('instruction').value.trim();
+  const skillId = $('active-skill').value;
   if (!instruction) {
     $('ai-submit').disabled = false;
     return;
   }
   $('ai-submit').textContent = '修正案を作成中…';
   try {
-    const response = await api('/api/ai', 'POST', { fields, instruction });
-    if (active !== deck || slide !== board.currentIndex() || snapshot !== deck.change) {
+    const response = await api('/api/ai', 'POST', { fields, instruction, skillId: skillId || undefined });
+    if (active !== deck || slide !== board.currentIndex() || snapshot !== deck.change || skillId !== $('active-skill').value) {
       inform('スライドが変わりました。必要な場合はAIにもう一度依頼してください。');
       return;
     }
@@ -370,12 +372,30 @@ $('asset-folder').addEventListener('change', event => {
 });
 $('save').addEventListener('click', () => report(() => saveDraft(deck, true)));
 $('export').addEventListener('click', () => report(exportDeck));
+async function refreshSkillChoices(keepSelection = false) {
+  const select = $('active-skill');
+  const current = keepSelection ? select.value : '';
+  select.replaceChildren(new Option('スキルを使わない', ''));
+  const skills = await api('/api/skills');
+  select.append(...skills.map(skill => new Option(skill.name, skill.id)));
+  if (skills.some(skill => skill.id === current)) select.value = current;
+}
+
+setupSkills(api);
+$('skills-dialog').addEventListener('close', () => {
+  if ($('ai-dialog').open) report(() => refreshSkillChoices(true));
+});
+$('active-skill').addEventListener('change', () => {
+  $('proposal').hidden = true;
+  proposal = null;
+});
 $('open-ai').addEventListener('click', () => {
   const index = board.currentIndex();
   $('ai-target').textContent = (index + 1) + 'ページ目';
   $('proposal').hidden = true;
   proposal = null;
   $('ai-dialog').showModal();
+  report(refreshSkillChoices);
 });
 $('close-ai').addEventListener('click', () => $('ai-dialog').close());
 $('ai-form').addEventListener('submit', event => {

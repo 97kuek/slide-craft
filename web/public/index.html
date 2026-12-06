@@ -33,6 +33,7 @@
         <label class="ib file-button" title="HTMLを開く"><span class="icon icon-folder-open" aria-hidden="true"></span><span class="sr-only">HTMLを開く</span><input id="html-file" type="file" accept=".html,.htm,text/html"></label>
         <button class="ib" id="open-templates" type="button" aria-label="テンプレートを選ぶ" title="テンプレートを選ぶ"><span class="icon icon-presentation" aria-hidden="true"></span></button>
       </div>
+      <button class="ib" id="home-skills" type="button" aria-label="マイスキル" title="マイスキル"><span class="icon icon-book-open-text" aria-hidden="true"></span></button>
       <div class="account" id="account" hidden>
         <span id="email"></span>
         <button class="ib" id="logout" type="button" aria-label="ログアウト" title="ログアウト"><span class="icon icon-log-out" aria-hidden="true"></span></button>
@@ -98,12 +99,60 @@
         <p id="ai-target" class="note"></p>
         <label for="instruction">AIへの指示</label>
         <textarea id="instruction" rows="3" maxlength="2000" required placeholder="例　専門用語を減らして、誰でも読める一文に"></textarea>
-        <p class="note">選択中のページの文章と指示をAIに送ります。</p>
+        <div class="skill-picker">
+          <label for="active-skill">使うスキル</label>
+          <select id="active-skill"><option value="">スキルを使わない</option></select>
+          <button class="ib" id="editor-skills" type="button" aria-label="マイスキル" title="マイスキル"><span class="icon icon-book-open-text" aria-hidden="true"></span></button>
+        </div>
+        <p class="note">選択中のページの文章と指示、選んだスキルをAIに送ります。</p>
         <button id="ai-submit" type="submit" class="btn"><span class="icon icon-sparkles" aria-hidden="true"></span> AIに修正を依頼</button>
         <div id="proposal" hidden></div>
       </form>
     </dialog>
   </section>
+  <dialog id="skills-dialog" aria-labelledby="skills-title">
+    <header class="skills-bar">
+      <h2 id="skills-title">マイスキル</h2>
+      <button class="skill-icon" id="close-skills" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+    </header>
+    <div class="skill-layout">
+      <aside class="skill-sidebar" aria-label="保存したスキル">
+        <div class="skill-actions">
+          <button id="new-skill" type="button"><span class="icon icon-plus" aria-hidden="true"></span> 追加</button>
+          <label class="button file-button"><span class="icon icon-folder-open" aria-hidden="true"></span> Markdownを読み込む<input id="skill-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"></label>
+        </div>
+        <div id="skill-list"></div>
+      </aside>
+      <div class="skill-editor">
+        <form id="skill-form">
+          <label for="skill-name">スキル名</label>
+          <input id="skill-name" maxlength="80" required>
+          <label for="skill-markdown">Markdown</label>
+          <textarea id="skill-markdown" rows="9" maxlength="12000" spellcheck="false" required></textarea>
+          <div class="skill-actions">
+            <button class="primary" id="save-skill" type="submit"><span class="icon icon-save" aria-hidden="true"></span> スキルを保存</button>
+            <button class="skill-icon" id="delete-skill" type="button" aria-label="スキルを削除" title="スキルを削除" hidden><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+          </div>
+        </form>
+        <div class="skill-ai">
+          <label for="skill-instruction">スキルの修正指示</label>
+          <textarea id="skill-instruction" rows="2" maxlength="2000" placeholder="例　見出しは観測事実から始めるルールを足して"></textarea>
+          <button id="request-skill-change" type="button"><span class="icon icon-sparkles" aria-hidden="true"></span> AIにスキル修正を依頼</button>
+        </div>
+        <p id="skill-status" class="note" role="status" aria-live="polite"></p>
+        <div id="skill-proposal" hidden>
+          <div class="skill-comparison">
+            <label>変更前<textarea id="skill-original" readonly rows="8"></textarea></label>
+            <label>AIの修正案<textarea id="skill-revision" readonly rows="8"></textarea></label>
+          </div>
+          <div class="skill-actions">
+            <button class="primary" id="apply-skill-change" type="button">修正案を適用</button>
+            <button id="dismiss-skill-change" type="button">取り消す</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
 </main>
 <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 </body>

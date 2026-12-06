@@ -6,7 +6,7 @@
 | --- | --- |
 | `web/public/`、`web/board-base.css` | ブラウザのボード画面、元のボードのスタイル、HTML処理、素材の埋め込み |
 | `web/auth.js`、`web/worker.js` | Google IDトークンの検証、アプリのセッション、API |
-| `web/workspace.js`、`migrations/` | 個人の資料、更新バージョン、AI利用回数 |
+| `web/workspace.js`、`web/skills.js`、`migrations/` | 個人の資料とスキル、更新バージョン、AI利用回数 |
 | `web/ai.js` | Workers AIへの修正依頼と応答の検証 |
 | `slide-kit/`、`examples/` | Web版のテンプレート設定、雛形、サンプル |
 | `scripts/` | ビルドとローカルプレビュー |
@@ -45,6 +45,6 @@ Chromeの代わりにPlaywrightのChromiumを使う場合は `npx playwright ins
 4. Workerに `GOOGLE_CLIENT_ID` と、32文字以上のランダムな `SESSION_SECRET` を登録する。前者はGoogleの公開クライアントIDで、クライアントシークレットは使用しない。後者の変更後は、各ユーザーの再ログインが必要になる。
 5. 本番URLを開き、Googleログイン、HTML保存と再読み込み、AIの修正提案、書き出しを確認する。
 
-Workers AIは `wrangler.jsonc` の `AI` バインディングを使う。モデルは環境変数 `AI_MODEL` で変更できる。利用上限はUTCの1日あたり1アカウント5回、アプリ全体50回で、`web/workspace.js` で管理する。
+Workers AIは `wrangler.jsonc` の `AI` バインディングを使う。モデルは環境変数 `AI_MODEL` で変更できる。AIの利用上限は、スライドへの提案とスキルへの提案を合計し、UTCの1日あたり1アカウント5回、アプリ全体50回。`web/workspace.js` で管理する。スキルの本文は1件12,000文字、1アカウント50件まで。
 
-アカウント削除依頼は、対象を本人と確認したあと、D1で該当アカウントの `decks`、`ai_usage`、`accounts` の順に削除する。
+アカウント削除依頼は、対象を本人と確認したあと、D1で該当アカウントの `decks`、`skills`、`ai_usage`、`accounts` の順に削除する。

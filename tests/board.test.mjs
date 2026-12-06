@@ -7,7 +7,12 @@ test('opens the legacy deck, edits the selected slide and exports a reusable HTM
   const { build } = await import('../scripts/build-web.mjs');
   const { startPreview } = await import('../scripts/preview.mjs');
   await build();
-  const server = await startPreview({ port: 0, suggest: () => ({ edits: [{ id: 'title', value: '短いタイトル' }] }) });
+  const server = await startPreview({
+    port: 0,
+    suggest: input => input.fields
+      ? { edits: [{ id: 'title', value: '短いタイトル' }] }
+      : { markdown: input.markdown + '\n観測結果の根拠を示す。' },
+  });
   t.after(() => server.close());
   const browser = await chromium.launch({
     executablePath: process.env.STORYBOARD_CHROME,
@@ -21,6 +26,23 @@ test('opens the legacy deck, edits the selected slide and exports a reusable HTM
   const templates = page.getByRole('dialog', { name: 'テンプレートを選ぶ' });
   await templates.getByRole('button', { name: 'サンプルを開く' }).waitFor();
   await templates.getByRole('button', { name: '閉じる', exact: true }).click();
+  await page.getByRole('button', { name: 'マイスキル', exact: true }).click({ timeout: 3000 });
+  const skills = page.getByRole('dialog', { name: 'マイスキル', exact: true });
+  await skills.locator('#skill-file').setInputFiles({
+    name: 'SKILL.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('---\nname: 研究発表\n---\n# 研究発表\n主張を先に書く。'),
+  });
+  const writingRules = skills.getByRole('textbox', { name: 'Markdown', exact: true });
+  await skills.getByRole('button', { name: 'スキルを保存', exact: true }).click();
+  await skills.getByText('スキルを保存しました。', { exact: true }).waitFor();
+  await skills.getByRole('textbox', { name: 'スキルの修正指示', exact: true }).fill('根拠を示すルールを足して');
+  await skills.getByRole('button', { name: 'AIにスキル修正を依頼', exact: true }).click();
+  await skills.getByRole('button', { name: '修正案を適用', exact: true }).waitFor();
+  assert.doesNotMatch(await writingRules.inputValue(), /観測結果の根拠/);
+  await skills.getByRole('button', { name: '修正案を適用', exact: true }).click();
+  await skills.getByText('修正案を適用して保存しました。', { exact: true }).waitFor();
+  assert.match(await writingRules.inputValue(), /観測結果の根拠/);
+  await skills.getByRole('button', { name: '閉じる', exact: true }).click();
   const source = await readFile(new URL('../examples/neoai.html', import.meta.url));
   await page.locator('#html-file').setInputFiles({ name: '見本.html', mimeType: 'text/html', buffer: source });
   await page.getByRole('button', { name: /^2ページ目 / }).click();
@@ -42,6 +64,9 @@ test('opens the legacy deck, edits the selected slide and exports a reusable HTM
   await page.locator('.slide-card.zoom').getByRole('button', { name: '拡大表示を閉じる' }).click();
   assert.equal(await page.locator('.slide-card.zoom').count(), 0);
   await page.getByRole('button', { name: 'AIで文章を整える', exact: true }).click();
+  const selection = page.getByLabel('使うスキル', { exact: true });
+  assert.equal(await selection.inputValue(), '');
+  await selection.selectOption({ label: '研究発表' });
   await page.getByLabel('AIへの指示').fill('短くして');
   await page.getByRole('button', { name: 'AIに修正を依頼' }).click();
   await page.getByRole('button', { name: '提案を適用' }).waitFor();

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
@@ -17,7 +17,10 @@ const mime = {
 
 export async function makeLocalDatabase() {
   const database = new DatabaseSync(':memory:');
-  database.exec(await readFile(new URL('../migrations/0001_workspace.sql', import.meta.url), 'utf8'));
+  const directory = new URL('../migrations/', import.meta.url);
+  for (const filename of (await readdir(directory)).filter(name => name.endsWith('.sql')).sort()) {
+    database.exec(await readFile(new URL(filename, directory), 'utf8'));
+  }
   return {
     close: () => database.close(),
     prepare(sql) {

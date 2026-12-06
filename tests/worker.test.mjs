@@ -102,3 +102,43 @@ test('AI daily quota is limited per Google account', async (t) => {
   }
   assert.equal((await fetchWorker('/api/ai', post(request, cookie))).status, 429);
 });
+
+test('a Google account can create, revise and delete its own skills', async t => {
+  const fetchWorker = await harness(t);
+  const owner = (await signIn(fetchWorker)).headers.getSetCookie()[0].split(';')[0];
+  const other = (await signIn(fetchWorker, 'other@example.org')).headers.getSetCookie()[0].split(';')[0];
+  const skill = { name: '研究発表', markdown: '# 要点\n観測事実と解釈を分ける。' };
+  const created = await fetchWorker('/api/skills', post(skill, owner));
+  assert.equal(created.status, 201);
+  const { id, revision } = await created.json();
+  const path = '/api/skills/' + id;
+  assert.equal((await fetchWorker(path, { headers: { cookie: other } })).status, 404);
+  const list = await fetchWorker('/api/skills', { headers: { cookie: owner } });
+  assert.equal((await list.json())[0].name, skill.name);
+  const edit = { ...post({ ...skill, markdown: '# 改訂版', revision }, owner), method: 'PUT' };
+  assert.equal((await fetchWorker(path, edit)).status, 200);
+  assert.equal((await fetchWorker(path, edit)).status, 409);
+  assert.equal((await fetchWorker(path, { ...post({}, owner), method: 'DELETE' })).status, 200);
+  assert.equal((await fetchWorker(path, { headers: { cookie: owner } })).status, 404);
+});
+
+test('slide AI uses only explicitly selected skills belonging to the current account', async t => {
+  let prompts = [];
+  const fetchWorker = await harness(t, {
+    run: async (_, input) => {
+      prompts.push(input.messages);
+      return { response: '{"edits":[{"id":"title","value":"新しい見出し"}]}' };
+    },
+  });
+  const owner = (await signIn(fetchWorker)).headers.getSetCookie()[0].split(';')[0];
+  const other = (await signIn(fetchWorker, 'other@example.org')).headers.getSetCookie()[0].split(';')[0];
+  const skill = { name: '研究発表', markdown: '主張には観測事実を添える。' };
+  const { id: skillId } = await (await fetchWorker('/api/skills', post(skill, owner))).json();
+  const request = { instruction: '短くする', fields: [{ id: 'title', label: 'タイトル', value: '見出し' }] };
+  assert.equal((await fetchWorker('/api/ai', post(request, owner))).status, 200);
+  assert.equal((await fetchWorker('/api/ai', post({ ...request, skillId }, owner))).status, 200);
+  assert.equal((await fetchWorker('/api/ai', post({ ...request, skillId }, other))).status, 404);
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(JSON.stringify(prompts[0]), /主張には観測事実を添える/);
+  assert.match(JSON.stringify(prompts[1]), /主張には観測事実を添える/);
+});
