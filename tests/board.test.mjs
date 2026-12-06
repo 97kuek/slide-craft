@@ -16,6 +16,11 @@ test('opens the legacy deck, edits the selected slide and exports a reusable HTM
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.getByRole('heading', { name: '資料を選ぶ', exact: true }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'テンプレートを選ぶ', exact: true }).click();
+  const templates = page.getByRole('dialog', { name: 'テンプレートを選ぶ' });
+  await templates.getByRole('button', { name: 'サンプルを開く' }).waitFor();
+  await templates.getByRole('button', { name: '閉じる', exact: true }).click();
   const source = await readFile(new URL('../examples/neoai.html', import.meta.url));
   await page.locator('#html-file').setInputFiles({ name: '見本.html', mimeType: 'text/html', buffer: source });
   await page.getByRole('button', { name: /^2ページ目 / }).click();
@@ -57,7 +62,11 @@ test('opens the legacy deck, edits the selected slide and exports a reusable HTM
   await page.getByRole('button', { name: 'マイ資料に保存' }).click();
   await page.getByText('マイ資料に保存しました。', { exact: true }).waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
-  await page.getByRole('button', { name: '書き出し.html', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: '資料名で絞り込む', exact: true });
+  await search.fill('見つからない資料');
+  await page.getByText('一致する資料がありません。', { exact: true }).waitFor();
+  await search.fill('書き出し');
+  await search.press('Enter');
   await page.getByRole('button', { name: /2ページ目.*短いタイトル/ }).waitFor();
   const autosave = page.waitForResponse(response => response.request().method() === 'PUT' && response.ok());
   await page.locator('[data-message-for="1"]').getByRole('textbox', { name: 'メッセージ', exact: true }).fill('自動保存で直したメッセージ');

@@ -9,30 +9,45 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="top">
-  <a class="wordmark" href="/" id="home">ストーリーボード</a>
-  <div class="account" id="account" hidden>
-    <span id="email"></span>
-    <button class="quiet" id="logout" title="ログアウト"><span class="icon icon-log-out" aria-hidden="true"></span><span class="sr-only">ログアウト</span></button>
-  </div>
-</header>
 <main>
-  <section class="login" id="login">
-    <div class="hero-mark" aria-hidden="true"><span class="icon icon-presentation"></span></div>
-    <h1>ストーリーボード</h1>
-    <p>HTMLのスライドを並べて文章を編集し、HTMLで書き出せます。</p>
-    <div id="google-button"></div>
-    <p class="note">Googleでログインすると、個人のワークスペースが作成されます。</p>
-    <a class="note" href="/privacy.html">プライバシーポリシー</a>
-  </section>
-  <section id="workspace" class="workspace" hidden>
-    <div class="workspace-heading">
-      <div><h1>マイ資料</h1><p>編集中の資料を保存し、別の端末からも続きを編集できます。</p></div>
-      <label class="button primary file-button"><span class="icon icon-folder-open" aria-hidden="true"></span> HTMLを開く<input id="html-file" type="file" accept=".html,.htm,text/html"></label>
+  <section class="storyboard login-view" id="login">
+    <header class="bar">
+      <a class="nm" href="/">STORYBOARD</a>
+      <h1 class="dt">ログイン</h1>
+    </header>
+    <div class="stage">
+      <div class="ls login-box">
+        <p>Googleでログインして、HTMLスライドを編集する。</p>
+        <div id="google-button"></div>
+        <a class="lb policy-link" href="/privacy.html">プライバシーポリシー</a>
+      </div>
     </div>
-    <div id="drafts" class="drafts"></div>
-    <h2>テンプレートから作る</h2>
-    <div id="templates" class="templates"></div>
+  </section>
+  <section id="workspace" class="storyboard storyboard-home" hidden>
+    <div class="bar home-bar">
+      <a class="nm" href="/">STORYBOARD</a>
+      <h1 class="dt">資料を選ぶ</h1>
+      <span class="sp"></span>
+      <input class="fl" id="draft-search" type="search" placeholder="資料名で絞り込む" aria-label="資料名で絞り込む" autocomplete="off">
+      <div class="board-tools" aria-label="資料を開く">
+        <label class="ib file-button" title="HTMLを開く"><span class="icon icon-folder-open" aria-hidden="true"></span><span class="sr-only">HTMLを開く</span><input id="html-file" type="file" accept=".html,.htm,text/html"></label>
+        <button class="ib" id="open-templates" type="button" aria-label="テンプレートを選ぶ" title="テンプレートを選ぶ"><span class="icon icon-presentation" aria-hidden="true"></span></button>
+      </div>
+      <div class="account" id="account" hidden>
+        <span id="email"></span>
+        <button class="ib" id="logout" type="button" aria-label="ログアウト" title="ログアウト"><span class="icon icon-log-out" aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <div class="stage">
+      <div id="drafts" class="ls" aria-label="マイ資料"></div>
+    </div>
+    <dialog id="template-dialog" aria-labelledby="templates-title">
+      <div class="ai-heading">
+        <h2 id="templates-title">テンプレートを選ぶ</h2>
+        <button class="ib" id="close-templates" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+      </div>
+      <div id="templates" class="template-list"></div>
+    </dialog>
   </section>
   <section id="editor" class="storyboard" hidden>
     <div class="bar">

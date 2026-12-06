@@ -5,6 +5,8 @@ import { createResources } from './resources.js';
 const $ = id => document.getElementById(id);
 const notice = $('notice');
 let templates = [];
+let drafts = [];
+const draftDate = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let deck = null;
 let proposal = null;
 let noticeTimer;
@@ -49,7 +51,6 @@ async function api(path, method = 'GET', body) {
 
 function show(id) {
   for (const view of ['login', 'workspace', 'editor']) $(view).hidden = view !== id;
-  document.body.classList.toggle('is-editing', id === 'editor');
 }
 
 function confirmLeaving() {
@@ -68,28 +69,51 @@ async function goHome() {
   clearTimeout(deck?.saveTimer);
   deck = null;
   show('workspace');
+  $('draft-search').value = '';
   await refreshDrafts();
 }
 
 async function refreshDrafts() {
-  const drafts = await api('/api/decks');
-  if (!drafts.length) {
-    $('drafts').replaceChildren(element('p', '保存した資料がここに表示されます。'));
+  const search = $('draft-search');
+  search.disabled = true;
+  $('drafts').setAttribute('aria-busy', 'true');
+  try {
+    drafts = await api('/api/decks');
+    renderDrafts();
+  } finally {
+    search.disabled = false;
+    $('drafts').removeAttribute('aria-busy');
+  }
+}
+
+function renderDrafts() {
+  const query = $('draft-search').value.trim().toLocaleLowerCase();
+  const matches = drafts.filter(draft => draft.name.toLocaleLowerCase().includes(query));
+  if (!matches.length) {
+    const message = query ? '一致する資料がありません。' : '保存した資料がここに表示されます。';
+    $('drafts').replaceChildren(element('p', message, 'lb list-empty'));
     return;
   }
-  $('drafts').replaceChildren(...drafts.map(draft => {
-    const row = element('div', null, 'draft');
+
+  $('drafts').replaceChildren(...matches.map(draft => {
+    const row = element('div', null, 'li draft-row');
     const open = button(draft.name, () => report(async () => {
       const stored = await api('/api/decks/' + draft.id);
-      if (confirmLeaving()) loadDeck(stored.html, stored.name, stored);
+      loadDeck(stored.html, stored.name, stored);
     }), 'draft-open');
-    const remove = button('削除', () => report(async () => {
+    open.dataset.openDraft = '';
+    const date = new Date(draft.updatedAt.replace(' ', 'T') + 'Z');
+    const updated = element('time', draftDate.format(date), 'draft-date lb');
+    updated.dateTime = date.toISOString();
+    const remove = button(null, () => report(async () => {
       if (!window.confirm(draft.name + ' をマイ資料から削除しますか？')) return;
       await api('/api/decks/' + draft.id, 'DELETE');
       await refreshDrafts();
-    }), 'quiet');
+    }), 'ib');
     remove.setAttribute('aria-label', draft.name + 'を削除');
-    row.append(open, remove);
+    remove.title = '資料を削除';
+    remove.append(icon('trash-2'));
+    row.append(open, updated, remove);
     return row;
   }));
 }
@@ -102,9 +126,10 @@ function renderTemplates() {
       const response = await fetch(path);
       if (!response.ok) throw new Error('テンプレートを開けませんでした。');
       loadDeck(await response.text(), name, { source: path });
+      $('template-dialog').close();
     });
-    actions.append(button('新規作成', () => open(template.starter, '新しい資料.html')));
-    if (template.example) actions.append(button('サンプルを開く', () => open(template.example, 'サンプル.html'), 'quiet'));
+    actions.append(button('新規作成', () => open(template.starter, '新しい資料.html'), 'btn'));
+    if (template.example) actions.append(button('サンプルを開く', () => open(template.example, 'サンプル.html'), 'btn'));
     card.append(element('h3', template.name), element('p', template.description), actions);
     return card;
   }));
@@ -275,6 +300,7 @@ function applyProposal() {
 
 async function startWorkspace(email) {
   $('email').textContent = email;
+  $('email').title = email;
   $('account').hidden = false;
   show('workspace');
   const response = await fetch('/slide-kit/templates.json');
@@ -313,11 +339,14 @@ function report(action) {
   return Promise.resolve().then(action).catch(error => inform(error.message));
 }
 
-$('home').addEventListener('click', event => {
-  if ($('workspace').hidden && $('editor').hidden) return;
-  event.preventDefault();
-  report(goHome);
+$('draft-search').addEventListener('input', renderDrafts);
+$('draft-search').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  const matches = $('drafts').querySelectorAll('[data-open-draft]');
+  if (matches.length === 1) matches[0].click();
 });
+$('open-templates').addEventListener('click', () => $('template-dialog').showModal());
+$('close-templates').addEventListener('click', () => $('template-dialog').close());
 $('back').addEventListener('click', () => report(goHome));
 $('logout').addEventListener('click', () => report(async () => {
   if (!await leaveEditor()) return;
