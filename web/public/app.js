@@ -11,6 +11,7 @@ let drafts = [];
 let sourceFolders;
 const draftDate = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let deck = null;
+let openRequest = 0;
 let noticeTimer;
 
 function element(tag, text, className) {
@@ -71,7 +72,9 @@ async function leaveEditor() {
 }
 
 async function goHome() {
-  if (!await leaveEditor()) return;
+  const active = deck;
+  const request = ++openRequest;
+  if (!await leaveEditor() || active !== deck || request !== openRequest) return;
   clearTimeout(deck?.saveTimer);
   deck = null;
   show('workspace');
@@ -109,14 +112,32 @@ function setDeckLink(active) {
   history.replaceState(history.state, '', link);
 }
 
-async function loadSavedDeck(id, sourcePptx = null) {
-  const stored = await api('/api/decks/' + encodeURIComponent(id));
-  loadDeck(stored.html, stored.name, { ...stored, sourcePptx });
+async function openLatest(readDeck) {
+  const request = ++openRequest;
+  const active = deck;
+  const change = active?.change;
+  const current = () => request === openRequest && deck === active && active?.change === change;
+  let stored;
+  try { stored = await readDeck(); }
+  catch (error) {
+    if (current()) throw error;
+    return false;
+  }
+  if (!current()) return false;
+  loadDeck(stored.html, stored.name, stored);
+  if (stored.notification) inform(stored.notification);
+  return true;
 }
 
-async function loadSource(value, key = 'f') {
-  const stored = await api('/api/source-file?' + new URLSearchParams({ [key]: value }));
-  loadDeck(stored.html, stored.name, stored);
+function loadSavedDeck(id, sourcePptx = null) {
+  return openLatest(async () => {
+    const stored = await api('/api/decks/' + encodeURIComponent(id));
+    return { ...stored, sourcePptx };
+  });
+}
+
+function loadSource(value, key = 'f') {
+  return openLatest(() => api('/api/source-file?' + new URLSearchParams({ [key]: value })));
 }
 
 function renderDrafts() {
@@ -162,6 +183,7 @@ function renderDrafts() {
 
 function loadDeck(html, name, values = {}) {
   const parsed = openDocument(html, { direct: values.direct });
+  openRequest++;
   deck = {
     ...parsed,
     name,
@@ -393,8 +415,8 @@ async function startWorkspace() {
   if (outlineId) {
     await outline.open(outlineId);
   } else if (file || relativeFile) {
-    await loadSource(file || relativeFile, file ? 'f' : 'w');
-    if (link.searchParams.get('view') === '1') await openSlideView();
+    const opened = await loadSource(file || relativeFile, file ? 'f' : 'w');
+    if (opened && link.searchParams.get('view') === '1') await openSlideView();
   } else if (deckId) {
     await loadSavedDeck(deckId);
   }
@@ -420,26 +442,25 @@ $('back').addEventListener('click', () => report(goHome));
 async function openFile(file) {
   if (!file || !/\.(?:html?|pptx|pdf)$/i.test(file.name) || !confirmLeaving()) return;
   templateLibrary.close();
-  if (/\.pptx$/i.test(file.name)) {
-    inform('PowerPointを読み込んでいます…');
-    const { importPowerPoint } = await import('./pptx-import.js');
-    const imported = await importPowerPoint(file);
-    loadDeck(imported.html, imported.name, { source: imported.source, file });
-    inform(imported.failedSlides
-      ? 'PowerPointを開きました。' + imported.failedSlides + 'ページで表示を確認してください。'
-      : 'PowerPointを開きました。');
-    return;
-  }
-  if (/\.pdf$/i.test(file.name)) {
-    inform('PDFを読み込んでいます…');
-    const { importPdf } = await import('./pdf-import.js');
-    const imported = await importPdf(file);
-    loadDeck(imported.html, imported.name, { source: imported.source });
-    inform('PDFを開きました。');
-    return;
-  }
-  if (file.size > 12 * 1024 * 1024) throw new Error('読み込めるHTMLは12 MBまでです。');
-  loadDeck(await file.text(), file.name);
+  return openLatest(async () => {
+    if (/\.pptx$/i.test(file.name)) {
+      inform('PowerPointを読み込んでいます…');
+      const { importPowerPoint } = await import('./pptx-import.js');
+      const imported = await importPowerPoint(file);
+      const notification = imported.failedSlides
+        ? 'PowerPointを開きました。' + imported.failedSlides + 'ページで表示を確認してください。'
+        : 'PowerPointを開きました。';
+      return { ...imported, file, notification };
+    }
+    if (/\.pdf$/i.test(file.name)) {
+      inform('PDFを読み込んでいます…');
+      const { importPdf } = await import('./pdf-import.js');
+      const imported = await importPdf(file);
+      return { ...imported, notification: 'PDFを開きました。' };
+    }
+    if (file.size > 12 * 1024 * 1024) throw new Error('読み込めるHTMLは12 MBまでです。');
+    return { html: await file.text(), name: file.name };
+  });
 }
 
 $('html-file').addEventListener('change', event => {
@@ -478,7 +499,7 @@ for (const button of $('export-dialog').querySelectorAll('[data-export-format]')
   button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
 const templateLibrary = setupTemplates({
-  api, openDeck: loadDeck,
+  api, openDeck: loadDeck, onOpen: () => { openRequest++; },
   onTemplates(items) {
     templates = items;
     $('open-outline').disabled = !templates.length;
@@ -511,16 +532,18 @@ function openCliGuide(path, projectRoot) {
   cliGuide.showModal();
 }
 
-async function openOutlineDeck(html, name, source) {
-  const { document } = openDocument(html);
-  const output = await createResources(templates).bundle(document, source, { keepTheme: true, onDisk: true });
-  const savedHtml = serialize(output);
-  const saved = await api('/api/decks', 'POST', { html: savedHtml, name });
-  loadDeck(savedHtml, saved.name, saved);
+function openOutlineDeck(html, name, source) {
+  return openLatest(async () => {
+    const { document } = openDocument(html);
+    const output = await createResources(templates).bundle(document, source, { keepTheme: true, onDisk: true });
+    const savedHtml = serialize(output);
+    const saved = await api('/api/decks', 'POST', { html: savedHtml, name });
+    return { ...saved, html: savedHtml };
+  });
 }
 
 const outline = setupOutline({
-  api, getTemplates: () => templates, openDeck: openOutlineDeck, dateFormat: draftDate, inform, openCliGuide,
+  api, getTemplates: () => templates, openDeck: openOutlineDeck, dateFormat: draftDate, inform, openCliGuide, onOpen: () => { openRequest++; },
 });
 $('cli-deck').addEventListener('click', () => { if (deck) openCliGuide(deck.path, deck.projectRoot); });
 $('close-cli-guide').addEventListener('click', () => cliGuide.close());

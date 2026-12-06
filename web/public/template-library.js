@@ -34,7 +34,7 @@ async function textFrom(url) {
   return response.text();
 }
 
-export function setupTemplates({ api, onTemplates, openDeck }) {
+export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
   const dialog = $('template-settings');
   const close = $('close-template-settings');
   const form = $('template-form');
@@ -138,6 +138,7 @@ export function setupTemplates({ api, onTemplates, openDeck }) {
   }
 
   $('open-template-settings').addEventListener('click', () => {
+    onOpen();
     showList();
     dialog.showModal();
   });

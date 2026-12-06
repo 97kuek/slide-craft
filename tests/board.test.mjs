@@ -272,3 +272,46 @@ test('browser opens and edits original files, including text undo after reloadin
   await page.locator('#deck-state').getByText('元のHTMLに保存済み').waitFor();
   assert.match(await readFile(path, 'utf8'), /新しいスライド/);
 });
+
+test('an earlier import cannot replace a newer deck with unsaved edits', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'slide-craft-import-race-'));
+  const server = await startLocalServer({ directory, port: 0 });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME, args: ['--no-sandbox'] });
+  t.after(async () => {
+    await browser.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  const [requested, release] = [Promise.withResolvers(), Promise.withResolvers()];
+  await page.route('**/pdf-import.js', async route => {
+    requested.resolve();
+    await release.promise;
+    await route.fulfill({
+      contentType: 'text/javascript',
+      body: `export async function importPdf() {
+        setTimeout(() => { window.completedPdfImport = true; }, 0);
+        return { html: '<section class="slide"><div class="ttl">古いPDF</div></section>', name: '古いPDF.html', source: '/古いPDF.html' };
+      }`,
+    });
+  });
+  try {
+    await page.goto('http://127.0.0.1:' + server.address().port);
+    const input = page.locator('#html-file');
+    await input.setInputFiles({ name: '古いPDF.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture') });
+    await requested.promise;
+    await input.setInputFiles({ name: '編集中.html', mimeType: 'text/html',
+      buffer: Buffer.from('<section class="slide"><div class="ttl">新しい資料</div><div class="lead"></div></section>') });
+    const field = page.locator('#messages').getByRole('textbox', { name: 'タイトル' });
+    await field.fill('未保存の編集');
+    release.resolve();
+    await page.waitForFunction(() => window.completedPdfImport === true);
+    assert.equal(await page.locator('#deck-name').textContent(), '編集中.html');
+    assert.equal(await field.textContent(), '未保存の編集');
+    assert.equal(await page.locator('#deck-state').textContent(), '未保存の変更');
+  } finally {
+    release.resolve();
+  }
+});

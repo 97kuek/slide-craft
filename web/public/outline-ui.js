@@ -40,7 +40,7 @@ function outlineDocument(starter, pages, title) {
   return serialize(document);
 }
 
-export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, openCliGuide }) {
+export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, openCliGuide, onOpen }) {
   const dialog = $('outline-dialog');
   const openButton = $('outline-open-board');
   const close = $('close-outline');
@@ -178,6 +178,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
 
   async function open(id, discard = false) {
     if (loading || active?.openingBoard) return;
+    onOpen();
     const previous = active;
     requestedId = id;
     loadError = null;
