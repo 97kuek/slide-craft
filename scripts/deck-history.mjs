@@ -12,9 +12,16 @@ export function createDeckHistory(store, sources) {
     if (entry) bytes -= entry.size;
   }
 
+  function drop(entries) {
+    for (const entry of entries) bytes -= entry.size;
+    entries.length = 0;
+  }
+
   function clear(id) {
     const record = records.get(id);
-    if (record) for (const entry of record.entries) bytes -= entry.size;
+    if (!record) return;
+    drop(record.undo);
+    drop(record.redo);
     records.delete(id);
   }
 
@@ -22,8 +29,21 @@ export function createDeckHistory(store, sources) {
     if (!deck) return null;
     const record = records.get(deck.id);
     if (record && record.revision !== deck.revision) clear(deck.id);
+    const current = records.get(deck.id);
     const { sourceHtml, writePath, mode, ...fields } = deck;
-    return { ...fields, canUndo: Boolean(records.get(deck.id)?.entries.length) };
+    return { ...fields, canUndo: Boolean(current?.undo.length), canRedo: Boolean(current?.redo.length) };
+  }
+
+  function push(entries, html) {
+    const size = Buffer.byteLength(html);
+    entries.push({ html, size });
+    bytes += size;
+    if (entries.length > 50) remove(entries, 0);
+    while (bytes > maxDeckBytes * 50) {
+      const [id, oldest] = records.entries().next().value;
+      remove(oldest.undo.length ? oldest.undo : oldest.redo, 0);
+      if (!oldest.undo.length && !oldest.redo.length) records.delete(id);
+    }
   }
 
   async function requireCurrent(id, revision) {
@@ -44,33 +64,26 @@ export function createDeckHistory(store, sources) {
     if (after.revision === revision) return withHistory(after);
     let record = records.get(id);
     if (!record) {
-      record = { entries: [] };
+      record = { undo: [], redo: [] };
       records.set(id, record);
     }
-    const htmlBefore = raw(before);
-    const entry = { html: htmlBefore, size: Buffer.byteLength(htmlBefore) };
-    record.entries.push(entry);
+    drop(record.redo);
     record.revision = after.revision;
-    bytes += entry.size;
-    if (record.entries.length > 50) remove(record.entries, 0);
-    while (bytes > maxDeckBytes * 50) {
-      const oldest = records.values().next().value;
-      remove(oldest.entries, 0);
-      if (!oldest.entries.length) records.delete(records.keys().next().value);
-    }
+    push(record.undo, raw(before));
     return withHistory(after);
   }
 
-  async function undo(id, revision) {
+  async function replay(id, revision, action) {
     const before = await requireCurrent(id, revision);
     withHistory(before);
     const record = records.get(id);
-    const entry = record?.entries.at(-1);
+    const entries = record?.[action];
+    const entry = entries?.at(-1);
     if (!entry) return withHistory(before);
     const after = write(before, entry.html, true);
-    remove(record.entries, record.entries.length - 1);
+    remove(entries, entries.length - 1);
     record.revision = after.revision;
-    if (!record.entries.length) records.delete(id);
+    push(action === 'undo' ? record.redo : record.undo, raw(before));
     return withHistory(after);
   }
 
@@ -89,6 +102,7 @@ export function createDeckHistory(store, sources) {
     get: id => run(id, async () => withHistory(await get(id))),
     withHistory, clear,
     update: (id, html, revision, restore) => run(id, () => update(id, html, revision, restore)),
-    undo: (id, revision) => run(id, () => undo(id, revision)),
+    undo: (id, revision) => run(id, () => replay(id, revision, 'undo')),
+    redo: (id, revision) => run(id, () => replay(id, revision, 'redo')),
   };
 }

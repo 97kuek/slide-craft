@@ -173,6 +173,7 @@ function loadDeck(html, name, values = {}) {
     direct: Boolean(values.direct),
     legacy: Boolean(values.legacy),
     canUndo: Boolean(values.canUndo),
+    canRedo: Boolean(values.canRedo),
     change: 0,
     dirty: false,
     resources: createResources(templates),
@@ -185,14 +186,14 @@ function loadDeck(html, name, values = {}) {
   showSaveState();
 }
 
-const board = createBoard({ getDeck: () => deck, beforeChange: flushEdits, onChange: changed, undoSaved: undoDeck, inform, saveShortcut });
+const board = createBoard({ getDeck: () => deck, beforeChange: flushEdits, onChange: changed, replaySaved: replayDeck, inform, saveShortcut });
 
 function showSaveState() {
   if (!deck) return;
   const state = $('deck-state');
   state.textContent = deck.saving ? '保存中…' : deck.saveBlocked ? '保存を確認してください' :
     deck.dirty ? '未保存の変更' : deck.direct ? '元のHTMLに保存済み' : deck.id ? 'マイ資料に保存済み' : '';
-  $('copy-deck-path').hidden = $('reload-deck').hidden = !deck.path;
+  $('reload-deck').hidden = !deck.path || !deck.sourcePptx;
   board.syncUndo();
 }
 
@@ -265,15 +266,15 @@ function saveDraft(active, manual = false) {
   return saving;
 }
 
-async function undoDeck() {
+async function replayDeck(direction) {
   const active = deck;
   if (!active?.id || active.undoing) return;
   active.undoing = true;
   board.syncUndo();
   try {
     if (active.dirty || active.saving) await saveDraft(active);
-    if (active !== deck || !active.canUndo) return;
-    const restored = await api('/api/decks/' + active.id + '/undo', 'POST', { revision: active.revision });
+    if (active !== deck || !(direction === 'undo' ? active.canUndo : active.canRedo)) return;
+    const restored = await api('/api/decks/' + active.id + '/' + direction, 'POST', { revision: active.revision });
     if (active === deck) {
       loadDeck(restored.html, restored.name, { ...restored, sourcePptx: active.sourcePptx, selection: board.currentIndex() });
     }
@@ -391,8 +392,6 @@ async function startWorkspace() {
   const relativeFile = link.searchParams.get('w');
   if (outlineId) {
     await outline.open(outlineId);
-    link.searchParams.delete('outline');
-    history.replaceState(history.state, '', link);
   } else if (file || relativeFile) {
     await loadSource(file || relativeFile, file ? 'f' : 'w');
     if (link.searchParams.get('view') === '1') await openSlideView();
@@ -487,15 +486,19 @@ const templateLibrary = setupTemplates({
 });
 const cliGuide = $('cli-guide');
 const copyCliCommand = $('copy-cli-command');
+const copyCliPath = $('copy-cli-path');
+let cliPath;
 
-function showCliCopied(copied) {
-  copyCliCommand.querySelector('.icon-copy').hidden = copied;
-  copyCliCommand.querySelector('.icon-check').hidden = !copied;
-  copyCliCommand.setAttribute('aria-label', copied ? 'コピー済み' : 'コマンドをコピー');
+function showCliCopied(button, copied) {
+  button.querySelector('.icon-copy').hidden = copied;
+  button.querySelector('.icon-check').hidden = !copied;
+  button.setAttribute('aria-label', button.title + (copied ? '済み' : ''));
 }
 
 function openCliGuide(path, projectRoot) {
-  showCliCopied(false);
+  cliPath = path;
+  showCliCopied(copyCliCommand, false);
+  showCliCopied(copyCliPath, false);
   $('cli-copy-error').textContent = '';
   $('cli-save-first').hidden = Boolean(path);
   $('cli-guide-steps').hidden = !path;
@@ -508,28 +511,33 @@ function openCliGuide(path, projectRoot) {
   cliGuide.showModal();
 }
 
+async function openOutlineDeck(html, name, source) {
+  const { document } = openDocument(html);
+  const output = await createResources(templates).bundle(document, source, { keepTheme: true, onDisk: true });
+  const savedHtml = serialize(output);
+  const saved = await api('/api/decks', 'POST', { html: savedHtml, name });
+  loadDeck(savedHtml, saved.name, saved);
+}
+
 const outline = setupOutline({
-  api, getTemplates: () => templates, openDeck: loadDeck, dateFormat: draftDate, inform, openCliGuide,
+  api, getTemplates: () => templates, openDeck: openOutlineDeck, dateFormat: draftDate, inform, openCliGuide,
 });
 $('cli-deck').addEventListener('click', () => { if (deck) openCliGuide(deck.path, deck.projectRoot); });
 $('close-cli-guide').addEventListener('click', () => cliGuide.close());
-copyCliCommand.addEventListener('click', async () => {
+async function copyCliText(button, text) {
   $('cli-copy-error').textContent = '';
   try {
-    await navigator.clipboard.writeText($('cli-command').textContent);
-    showCliCopied(true);
+    await navigator.clipboard.writeText(text);
+    showCliCopied(button, true);
   } catch {
     $('cli-copy-error').textContent = 'コピーできませんでした。';
   }
-});
-$('copy-deck-path').addEventListener('click', () => report(async () => {
-  if (!deck?.path) return;
-  await navigator.clipboard.writeText(deck.path);
-  inform('HTMLのパスをコピーしました。');
-}));
+}
+copyCliCommand.addEventListener('click', () => copyCliText(copyCliCommand, $('cli-command').textContent));
+copyCliPath.addEventListener('click', () => { if (cliPath) copyCliText(copyCliPath, cliPath); });
 $('reload-deck').addEventListener('click', () => report(async () => {
   const active = deck;
-  if (!active?.id) return;
+  if (!active?.id || !active.sourcePptx) return;
   if (active.saving) await active.saving;
   if (active === deck && confirmLeaving()) await loadSavedDeck(active.id, active.sourcePptx);
 }));

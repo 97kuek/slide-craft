@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { build } from '../scripts/build-web.mjs';
@@ -95,6 +96,10 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await undo.click();
   assert.equal(await page.locator('.slide-card').count(), count);
   await page.keyboard.press('Meta+z');
+  const redo = page.getByRole('button', { name: '編集をやり直す', exact: true });
+  await redo.click();
+  assert.match(await page.locator('.slide-card').first().locator('.selector').getAttribute('aria-label'), /手動で直したタイトル/);
+  await undo.click();
   assert.match(await page.locator('.slide-card').nth(1).locator('.selector').getAttribute('aria-label'), /手動で直したタイトル/);
   assert.equal(await undo.isDisabled(), false);
 
@@ -105,7 +110,8 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   const saved = await readFile(localPath, 'utf8');
   assert.match(saved, /http:\/\/127\.0\.0\.1:[0-9]+\/slide-kit\/neoai/);
   await writeFile(localPath, saved.replace('手動で直したタイトル', 'CLIで直したタイトル'));
-  await page.getByRole('button', { name: 'HTMLを開き直す', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: '元のPowerPointを保持して開き直す' }).count(), 0);
+  await page.reload();
   await slide.getByText('CLIで直したタイトル', { exact: true }).waitFor();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '資料を書き出す', exact: true }).click();
@@ -113,8 +119,34 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.match(await readFile(await (await download).path(), 'utf8'), /CLIで直したタイトル/);
 
   await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 755 });
   await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
   const outline = page.getByRole('dialog', { name: '骨子をつくる', exact: true });
+  const name = outline.getByRole('textbox', { name: '資料名' });
+  const openBoard = outline.getByRole('button', { name: 'ボードで開く' });
+  await name.waitFor();
+  assert.equal(await outline.getByRole('textbox', { name: 'メモ' }).count(), 0);
+  assert.equal(await outline.getByRole('button', { name: 'ページを追加' }).count(), 0);
+  assert.equal(await openBoard.isDisabled(), true);
+  await name.fill('新しい骨子');
+  const guide = page.getByRole('dialog', { name: 'CLIで編集' });
+  await openBoard.click();
+  await page.getByText('新しい骨子.html', { exact: true }).waitFor();
+  await page.getByText('マイ資料に保存済み', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'CLIで編集' }).click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true }).click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
+  const seedPath = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(await readFile(seedPath, 'utf8'), /<title>新しい骨子<\/title>/);
+  await guide.getByRole('button', { name: '閉じる' }).click();
+
+  const legacy = await page.request.put(origin + '/api/outline-drafts/' + randomUUID(), {
+    headers: { origin },
+    data: { title: '既存の骨子', input: '', pages: [], turns: [], template: 'neoai', revision: 0 },
+  });
+  assert.ok(legacy.ok());
+  await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
+  await page.getByRole('button', { name: '既存の骨子', exact: true }).click();
   await outline.getByRole('textbox', { name: '資料名', exact: true }).fill('実験計画');
   await outline.getByRole('textbox', { name: 'メモ', exact: true }).fill('測定条件を検討');
   const add = outline.getByRole('button', { name: 'ページを追加' });
@@ -126,32 +158,33 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await outline.getByRole('textbox', { name: 'メッセージ', exact: true }).nth(1).fill('条件を揃えて測る');
   await outline.getByRole('button', { name: '2ページ目を上へ移動' }).click();
   await outline.getByText('保存済み', { exact: true }).waitFor();
+  assert.ok(new URL(page.url()).searchParams.get('outline'));
   await page.reload();
-  await page.getByRole('button', { name: '実験計画', exact: true }).click();
   await outline.getByText('保存済み', { exact: true }).waitFor();
   assert.equal(await outline.getByRole('textbox', { name: 'メモ', exact: true }).inputValue(), '測定条件を検討');
   assert.equal(await outline.getByRole('textbox', { name: 'タイトル', exact: true }).first().inputValue(), '測定条件');
-  await outline.getByRole('button', { name: '骨子ファイルのパスをコピー' }).click();
-  await outline.getByText('骨子ファイルのパスをコピーしました。').waitFor();
+  assert.equal(await outline.getByRole('button', { name: '骨子ファイルのパスをコピー' }).count(), 0);
+  await outline.getByRole('button', { name: 'CLIで編集', exact: true }).click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true }).click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
   const outlinePath = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(outlinePath.endsWith('.json'));
-  await outline.getByRole('button', { name: 'CLIで編集', exact: true }).click();
-  const guide = page.getByRole('dialog', { name: 'CLIで編集', exact: true });
   assert.match(await guide.locator('#cli-command').textContent(), /cd '.*\/outlines'/);
   assert.equal(await guide.locator('#cli-file').textContent(), outlinePath.split('/').at(-1));
   assert.equal(await guide.locator('textarea').count(), 0);
   await guide.getByRole('button', { name: 'コマンドをコピー' }).click();
-  await guide.getByRole('button', { name: 'コピー済み' }).waitFor();
+  await guide.getByRole('button', { name: 'コマンドをコピー済み', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await guide.locator('#cli-command').textContent());
   await guide.getByRole('button', { name: '閉じる' }).click();
   const changedOutline = JSON.parse(await readFile(outlinePath, 'utf8'));
   changedOutline.pages[0].evidence = '比較条件を示す図';
   await writeFile(outlinePath, JSON.stringify(changedOutline));
-  await outline.getByRole('button', { name: '骨子を開き直す' }).click();
+  assert.equal(await outline.getByRole('button', { name: '骨子を開き直す' }).count(), 0);
+  await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll('#outline-pages textarea')].some(node => node.value === '比較条件を示す図'));
   const template = outline.getByRole('combobox', { name: 'テンプレート', exact: true });
   await template.selectOption({ label: '研究室テンプレート' });
-  await outline.getByRole('button', { name: '骨子をボードで開く', exact: true }).click();
+  await openBoard.click();
   await page.getByText('実験計画.html', { exact: true }).waitFor();
   const newSlide = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
   await newSlide.getByText('測定条件', { exact: true }).waitFor();
@@ -192,6 +225,9 @@ test('browser opens and edits original files, including text undo after reloadin
   const guide = page.getByRole('dialog', { name: 'CLIで編集', exact: true });
   assert.equal(await guide.locator('#cli-command').textContent(), "cd '" + project + "'");
   assert.equal(await guide.locator('#cli-file').textContent(), '報告/ストーリー.html');
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true }).click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path);
   await guide.getByRole('button', { name: '閉じる' }).click();
   assert.equal(await preview.locator('.ttl').evaluate(node => getComputedStyle(node).color), 'rgb(73, 48, 188)');
   await title.fill('ブラウザから修正');
@@ -219,6 +255,14 @@ test('browser opens and edits original files, including text undo after reloadin
   await undo.click();
   await preview.getByText('元のタイトル', { exact: true }).waitFor();
   assert.equal(await readFile(path, 'utf8'), head + slide + tail);
+  const redo = page.getByRole('button', { name: '編集をやり直す', exact: true });
+  await page.reload();
+  await redo.click();
+  await preview.getByText('ブラウザから修正', { exact: true }).waitFor();
+  assert.match(await readFile(path, 'utf8'), /図中ラベルを修正/);
+  await undo.click();
+  await preview.getByText('元のタイトル', { exact: true }).waitFor();
+
   await page.locator('.slide-card').getByRole('button', { name: 'ページを削除' }).click();
   await page.locator('#add-first-page').waitFor();
   await page.reload();

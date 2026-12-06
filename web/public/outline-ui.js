@@ -1,4 +1,4 @@
-import { openDocument, serialize } from './document.js';
+import { openDocument, serialize, slideFields } from './document.js';
 import { icon } from './board.js';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +12,12 @@ function element(tag, text, className) {
 
 function outlineDocument(starter, pages, title) {
   const { document, slides } = openDocument(starter);
+  document.title = title;
+  if (!pages.length) {
+    const titleSlide = slides.find(slide => slide.matches('.cover, .title-slide')) ?? slides[0];
+    if (titleSlide) slideFields(titleSlide).find(field => field.id === 'title')?.write(title);
+    return serialize(document);
+  }
   const example = slides.find(slide => !slide.matches('.cover, .section, .title-slide') &&
     slide.querySelector('.ttl') && slide.querySelector('.lead'))?.cloneNode(true);
   const blank = document.createElement('section');
@@ -31,17 +37,16 @@ function outlineDocument(starter, pages, title) {
   });
   slides[0].before(...newSlides);
   slides.forEach(slide => slide.remove());
-  document.title = title;
   return serialize(document);
 }
 
 export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, openCliGuide }) {
   const dialog = $('outline-dialog');
+  const openButton = $('outline-open-board');
+  const close = $('close-outline');
   const input = $('outline-input');
   const name = $('outline-name');
   const addPage = $('add-outline-page');
-  const copyPath = $('copy-outline-path');
-  const reload = $('reload-outline');
   const cli = $('cli-outline');
   const draft = $('outline-pages');
   const history = $('outline-history');
@@ -116,9 +121,16 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     };
   }
 
+  function syncOutlineLink() {
+    const link = new URL(location.href);
+    if (dialog.open && active?.path) link.searchParams.set('outline', active.id);
+    else link.searchParams.delete('outline');
+    if (link.href !== location.href) window.history.replaceState(window.history.state, '', link);
+  }
+
   function showSaveStatus() {
     const problem = loadError || active?.problem;
-    const message = loading ? '読み込み中…' : problem?.message ||
+    const message = loading ? '読み込み中…' : active?.openingBoard ? '資料を作成中…' : problem?.message ||
       (unsaved(active) ? '保存中…' : active?.revision && hasContent(active) ? '保存済み' : '');
     if (saveStatus.textContent !== message) saveStatus.textContent = message;
     retry.hidden = loading || !problem;
@@ -126,7 +138,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
   }
 
   function saveNow(session = active) {
-    if (!session) return Promise.resolve();
+    if (!session?.revision) return Promise.resolve();
     clearTimeout(session.timer);
     if (session.saving) return session.saving;
     if (!unsaved(session)) return Promise.resolve();
@@ -135,10 +147,6 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     session.saving = (async () => {
       while (unsaved(session)) {
         const version = session.version;
-        if (!session.revision && !hasContent(session)) {
-          session.saved = version;
-          continue;
-        }
         const { revision, title, turns, pages, input, template } = session;
         const body = { revision, title, turns, pages, input, template };
         const keepalive = new TextEncoder().encode(JSON.stringify(body)).length < 60 * 1024;
@@ -155,6 +163,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
       if (active === session) {
         showSaveStatus();
         refreshControls();
+        syncOutlineLink();
       }
     });
     return session.saving;
@@ -201,19 +210,22 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
 
   function refreshControls() {
     const locked = loading || !active || active.openingBoard;
+    const saved = Boolean(active?.revision);
     const pages = active?.pages ?? [];
+    const title = active?.title.trim() || pages[0]?.title.trim();
+    openButton.disabled = locked || !title || pages.some(page => !page.title.trim() || !page.message.trim());
+    close.disabled = Boolean(active?.openingBoard);
+    name.required = !saved;
+    dialog.toggleAttribute('data-saved-outline', saved);
+    $('outline-saved-notes').hidden = $('outline-saved-pages').hidden = !saved;
     addPage.disabled = locked || pages.length >= 100;
-    $('outline-open-board').disabled = locked || !pages.length || pages.some(page => !page.title.trim() || !page.message.trim());
-    $('reset-outline').hidden = !hasContent(active);
-    $('reset-outline').disabled = loading || !!active?.openingBoard;
-    copyPath.hidden = !active?.path;
-    copyPath.disabled = locked;
-    reload.hidden = !active?.path;
-    reload.disabled = locked;
+    $('reset-outline').hidden = !saved;
+    $('reset-outline').disabled = locked;
+    cli.hidden = !saved;
     cli.disabled = locked;
     undoPage.hidden = !active?.deletedPage;
     undoPage.disabled = locked;
-    $('outline-template-choice').hidden = !pages.length || getTemplates().length < 2;
+    $('outline-template-choice').hidden = getTemplates().length < 2;
     draft.inert = !!locked;
     input.readOnly = name.readOnly = !!locked;
     templateChoice.disabled = locked;
@@ -307,46 +319,58 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     renderPages(session);
     refreshControls();
     showSaveStatus();
+    syncOutlineLink();
   }
 
   async function openBoard() {
-    if ($('outline-open-board').disabled) return;
+    if (openButton.disabled) return;
     const session = active;
     const template = getTemplates().find(item => item.id === session.template);
     if (!template) { status.textContent = 'テンプレートを選んでください。'; return; }
     session.openingBoard = true;
     refreshControls();
+    showSaveStatus();
     try {
       await saveNow(session);
       const response = await fetch(template.starter);
       if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');
-      const name = (session.title || session.pages[0].title).trim().replace(/[\\/:*?"<>|]/g, ' ').slice(0, 90);
+      const title = session.title.trim() || session.pages[0].title.trim();
+      const filename = title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 90).trim() || '資料';
       if (!dialog.open) return;
-      openDeck(outlineDocument(await response.text(), session.pages, name), name + '.html', { source: template.starter });
+      const html = outlineDocument(await response.text(), session.pages, title);
+      await openDeck(html, filename + '.html', template.starter);
       dialog.close();
     } catch (error) {
       status.textContent = error.message;
     } finally {
       session.openingBoard = false;
       refreshControls();
+      showSaveStatus();
     }
   }
 
   $('open-outline').addEventListener('click', () => open());
   $('reset-outline').addEventListener('click', () => open());
-  $('close-outline').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => { saveNow().catch(() => {}).then(refreshList); });
-  $('outline-open-board').addEventListener('click', openBoard);
-  reload.addEventListener('click', () => {
-    if (!active?.path || active.saving) return;
-    if (unsaved(active) && !window.confirm('この画面の未保存の変更を破棄して、保存済みの骨子を開きますか？')) return;
-    const session = active;
-    clearTimeout(session.timer);
-    open(session.id, true).then(opened => {
-      if (!opened && session === active && unsaved(session)) queueSave(session);
-    });
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', event => { if (active?.openingBoard) event.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    syncOutlineLink();
+    saveNow().catch(() => {}).then(refreshList);
   });
-  cli.addEventListener('click', () => { if (active) openCliGuide(active.path); });
+  $('outline-form').addEventListener('submit', event => {
+    event.preventDefault();
+    openBoard();
+  });
+  cli.addEventListener('click', async () => {
+    const session = active;
+    if (!session) return;
+    try {
+      await saveNow(session);
+      if (active === session && dialog.open) openCliGuide(session.path);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
   undoPage.addEventListener('click', () => {
     if (!active?.deletedPage || undoPage.disabled) return;
     const { page, index } = active.deletedPage;
@@ -366,21 +390,10 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     queueSave(session);
     draft.lastElementChild?.querySelector('textarea')?.focus();
   });
-  copyPath.addEventListener('click', async () => {
-    const session = active;
-    try {
-      await saveNow(session);
-      if (active !== session || !session.path) return;
-      await navigator.clipboard.writeText(session.path);
-      status.textContent = '骨子ファイルのパスをコピーしました。';
-    } catch (error) {
-      status.textContent = error.message;
-    }
-  });
   name.addEventListener('input', () => {
     active.title = name.value;
     refreshControls();
-    queueSave(active);
+    if (active.revision) queueSave(active);
   });
   input.addEventListener('input', () => {
     active.input = input.value;
@@ -389,7 +402,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
   });
   templateChoice.addEventListener('change', () => {
     active.template = templateChoice.value;
-    queueSave(active);
+    if (active.revision) queueSave(active);
   });
   retry.addEventListener('click', () => {
     if (loadError) return open(requestedId);

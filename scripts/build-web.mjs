@@ -16,7 +16,7 @@ const boardIcons = [
   'arrow-left', 'arrow-right', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'copy',
   'download', 'file-pen-line', 'folder-open', 'folder-plus', 'grip-vertical', 'layout-grid',
   'maximize-2', 'minimize-2', 'minus', 'panel-right-close',
-  'panel-right-open', 'plus', 'presentation', 'refresh-cw', 'save', 'settings', 'square', 'terminal',
+  'panel-right-open', 'plus', 'presentation', 'redo-2', 'refresh-cw', 'save', 'settings', 'square', 'terminal',
   'trash-2', 'undo-2', 'x',
 ];
 

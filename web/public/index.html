@@ -38,13 +38,12 @@
       <span class="sp"></span>
       <span class="st" id="deck-state" role="status"></span>
       <div class="board-tools" aria-label="資料の操作">
-        <button class="btn slide-view-button" id="open-slide-view" type="button" aria-label="スライド表示" title="スライド表示" aria-haspopup="dialog"><span class="icon icon-presentation" aria-hidden="true"></span><span>スライド表示</span></button>
-        <label class="ib file-button" title="素材フォルダを追加"><span class="icon icon-folder-plus" aria-hidden="true"></span><span class="sr-only">素材フォルダを追加</span><input id="asset-folder" type="file" webkitdirectory multiple></label>
+        <button class="ib" id="open-slide-view" type="button" aria-label="スライド表示" title="スライド表示" aria-haspopup="dialog"><span class="icon icon-presentation" aria-hidden="true"></span></button>
         <button class="ib" id="cli-deck" type="button" aria-label="CLIで編集" title="CLIで編集" aria-haspopup="dialog"><span class="icon icon-terminal" aria-hidden="true"></span></button>
         <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存（⌘S / Ctrl+S）" aria-keyshortcuts="Meta+S Control+S"><span class="icon icon-save" aria-hidden="true"></span></button>
         <button class="ib" id="undo-page-action" type="button" aria-label="編集を元に戻す" title="編集を元に戻す（⌘Z / Ctrl+Z）" aria-keyshortcuts="Meta+Z Control+Z" disabled><span class="icon icon-undo-2" aria-hidden="true"></span></button>
-        <button class="ib" id="copy-deck-path" type="button" aria-label="HTMLのパスをコピー" title="HTMLのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
-        <button class="ib" id="reload-deck" type="button" aria-label="HTMLを開き直す" title="HTMLを開き直す" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
+        <button class="ib" id="redo-page-action" type="button" aria-label="編集をやり直す" title="編集をやり直す（⇧⌘Z / Ctrl+Shift+Z）" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" disabled><span class="icon icon-redo-2" aria-hidden="true"></span></button>
+        <button class="ib" id="reload-deck" type="button" aria-label="元のPowerPointを保持して開き直す" title="元のPowerPointを保持して開き直す" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
         <button class="ib" id="export" aria-label="資料を書き出す" title="資料を書き出す" aria-haspopup="dialog"><span class="icon icon-download" aria-hidden="true"></span></button>
       </div>
       <div class="seg mode-controls" role="group" aria-label="表示サイズ">
@@ -95,6 +94,7 @@
         <button type="button" data-export-format="pptx">PowerPoint (.pptx)</button>
         <button type="button" data-export-format="pdf">PDF</button>
       </div>
+      <label class="button quiet file-button action-link export-assets"><span class="icon icon-folder-plus" aria-hidden="true"></span>素材フォルダを追加<input id="asset-folder" type="file" webkitdirectory multiple></label>
       <p id="export-status" class="note" role="status"></p>
     </dialog>
   </section>
@@ -105,34 +105,35 @@
         <p id="outline-save-status" class="note" role="status"></p>
         <button id="retry-outline-save" type="button" hidden></button>
         <button id="cli-outline" type="button" class="icon-control" aria-label="CLIで編集" title="CLIで編集" aria-haspopup="dialog"><span class="icon icon-terminal" aria-hidden="true"></span></button>
-        <button id="reload-outline" type="button" class="icon-control" aria-label="骨子を開き直す" title="骨子を開き直す" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
-        <button id="copy-outline-path" type="button" class="icon-control" aria-label="骨子ファイルのパスをコピー" title="骨子ファイルのパスをコピー" hidden><span class="icon icon-copy" aria-hidden="true"></span></button>
         <button id="reset-outline" type="button" class="icon-control" aria-label="新しい骨子" title="新しい骨子" hidden><span class="icon icon-plus" aria-hidden="true"></span></button>
         <button class="icon-control" id="close-outline" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
       </div>
     </header>
-    <div class="outline-workbench">
-      <section class="outline-notes">
-        <label for="outline-name">資料名</label>
-        <input id="outline-name" maxlength="100" placeholder="例　研究進捗の共有">
-        <label for="outline-input">メモ</label>
-        <textarea id="outline-input" rows="5" maxlength="1200"></textarea>
-        <details id="outline-history-panel" hidden>
-          <summary>過去のやりとり</summary>
-          <div id="outline-history"></div>
-        </details>
-        <p id="outline-status" class="note" role="status"></p>
-      </section>
-      <section class="outline-preview" aria-labelledby="outline-preview-title">
-        <div class="workbench-heading">
+    <form id="outline-form">
+      <div class="outline-workbench">
+        <section class="outline-notes">
+          <label for="outline-name">資料名</label>
+          <input id="outline-name" maxlength="100" placeholder="例　研究進捗の共有">
+          <div id="outline-saved-notes" hidden>
+            <label for="outline-input">メモ</label>
+            <textarea id="outline-input" rows="5" maxlength="1200"></textarea>
+            <details id="outline-history-panel" hidden>
+              <summary>過去のやりとり</summary>
+              <div id="outline-history"></div>
+            </details>
+          </div>
+        </section>
+        <section id="outline-saved-pages" class="outline-preview" aria-labelledby="outline-preview-title" hidden>
           <div class="workbench-page-title">
             <h3 id="outline-preview-title">ページ</h3>
             <button class="icon-control" id="add-outline-page" type="button" aria-label="ページを追加" title="ページを追加"><span class="icon icon-plus" aria-hidden="true"></span></button>
           </div>
-          <button class="primary action-link workbench-action" id="outline-open-board" type="button" disabled>骨子をボードで開く <span class="icon icon-arrow-right" aria-hidden="true"></span></button>
-        </div>
-        <div id="outline-pages"></div>
-        <button id="undo-outline-page" type="button" class="quiet action-link" hidden><span class="icon icon-undo-2" aria-hidden="true"></span>ページの削除を元に戻す</button>
+          <div id="outline-pages"></div>
+          <button id="undo-outline-page" type="button" class="quiet action-link" hidden><span class="icon icon-undo-2" aria-hidden="true"></span>ページの削除を元に戻す</button>
+        </section>
+      </div>
+      <p id="outline-status" class="note" role="status"></p>
+      <div class="outline-actions">
         <div id="outline-template-choice" hidden>
           <label for="outline-template">テンプレート</label>
           <div class="select-control">
@@ -140,8 +141,9 @@
             <span class="icon icon-chevron-down" aria-hidden="true"></span>
           </div>
         </div>
-      </section>
-    </div>
+        <button class="primary action-link workbench-action" id="outline-open-board" type="submit" disabled>ボードで開く <span class="icon icon-arrow-right" aria-hidden="true"></span></button>
+      </div>
+    </form>
   </dialog>
   <dialog id="template-settings" class="app-dialog" aria-labelledby="template-settings-title">
     <header class="flow-heading">
@@ -189,7 +191,10 @@
           <button id="copy-cli-command" class="icon-control" type="button" aria-label="コマンドをコピー" title="コマンドをコピー"><span class="icon icon-copy" aria-hidden="true"></span><span class="icon icon-check" aria-hidden="true" hidden></span></button>
         </div>
         <p class="cli-launch">移動したフォルダで <code>claude</code> または <code>codex</code> を起動</p>
-        <p class="cli-target"><span>対象</span><code id="cli-file"></code></p>
+        <div class="cli-target">
+          <span>対象</span><code id="cli-file"></code>
+          <button id="copy-cli-path" class="icon-control" type="button" aria-label="ファイルのパスをコピー" title="ファイルのパスをコピー"><span class="icon icon-copy" aria-hidden="true"></span><span class="icon icon-check" aria-hidden="true" hidden></span></button>
+        </div>
         <p id="cli-copy-error" class="note" role="status"></p>
       </div>
     </div>

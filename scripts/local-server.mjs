@@ -88,7 +88,7 @@ async function api(request, response, store, sources, history, path, search) {
   const method = request.method;
   const sourceId = resource === 'decks' && /^file-[0-9a-f]{32}$/.test(id ?? '');
   if (id !== undefined && !sourceId && !recordId.test(id)) throw missing();
-  const historyAction = resource === 'decks' && id && extra === 'undo' && method === 'POST' &&
+  const historyAction = resource === 'decks' && id && ['undo', 'redo'].includes(extra) && method === 'POST' &&
     path === '/api/decks/' + id + '/' + extra;
   if (resource === 'templates' && id && method === 'GET' && path === '/api/templates/' + id + '/html') {
     const template = required(store.template(id));
@@ -100,7 +100,7 @@ async function api(request, response, store, sources, history, path, search) {
   if (resource === 'decks') {
     if (historyAction) {
       const body = await bodyOf(request, 1024);
-      return json(response, 200, await history.undo(id, body.revision));
+      return json(response, 200, await history[extra](id, body.revision));
     }
     if (!id && method === 'GET') return json(response, 200, store.listDecks());
     if (id && method === 'GET') return json(response, 200, required(await history.get(id)));
@@ -113,8 +113,8 @@ async function api(request, response, store, sources, history, path, search) {
     if ((!id && method === 'POST') || (id && method === 'PUT')) {
       const body = await bodyOf(request, sourceId ? Infinity : maxDeckBytes * 2 + 4096);
       const saved = id ? await history.update(id, body.html, body.revision) : store.createDeck(body);
-      const { name, path, revision, canUndo = false } = saved;
-      return json(response, id ? 200 : 201, { id: saved.id, name, path, revision, canUndo });
+      const { name, path, revision, canUndo = false, canRedo = false } = saved;
+      return json(response, id ? 200 : 201, { id: saved.id, name, path, revision, canUndo, canRedo });
     }
   }
 

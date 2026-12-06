@@ -32,7 +32,7 @@ function preferences() {
   }
 }
 
-export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform, saveShortcut }) {
+export function createBoard({ getDeck, beforeChange, onChange, replaySaved, inform, saveShortcut }) {
   const ui = preferences();
   const cards = $('slides');
   const stage = $('stage');
@@ -47,21 +47,26 @@ export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform
   let dragging = null;
   let dropTarget = null;
   const history = [];
+  const future = [];
   const undoPage = $('undo-page-action');
+  const redoPage = $('redo-page-action');
   let lastText;
 
   function syncUndo() {
     const active = getDeck();
     undoPage.disabled = !active || active.undoing || (active.id ? !active.canUndo && !active.dirty : !history.length);
+    redoPage.disabled = !active || active.undoing || (active.id ? !active.canRedo || active.dirty || Boolean(active.saving) : !future.length);
   }
 
   function remember(entry) {
+    future.length = 0;
     history.push(entry);
     if (history.length > 50) history.shift();
   }
 
   function clearHistory() {
     history.length = 0;
+    future.length = 0;
     lastText = null;
     syncUndo();
   }
@@ -494,48 +499,59 @@ export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform
     if (!before && (active.slides.length || action !== 'add')) return;
     const nextIndex = action === 'move' ? target : index + (action === 'up' ? -1 : 1);
     if (['move', 'up', 'down'].includes(action) && (!active.slides[nextIndex] || index === nextIndex)) return;
-    const entry = { slide: before, index, parent: before?.parentNode, next: before?.nextSibling, selected: current };
+    const entry = before ? pagePosition(active, before) : { selected: current };
     beforeChange();
     lastText = null;
     unzoom();
     current = applyPageAction(active, index, action, target);
-    if (action === 'add' || action === 'duplicate') entry.inserted = active.slides[current];
-    if (!active.id) remember(entry);
+    if (!active.id) {
+      const inserted = action === 'add' || action === 'duplicate';
+      remember(inserted ? { slide: active.slides[current], selected: entry.selected } : entry);
+    }
     const revision = active.change + 1;
     onChange({ immediate: true });
     render({ motion: true, onlyNew: true });
     if (action === 'remove') {
       inform((index + 1) + 'ページ目を削除しました。', '元に戻す', () => {
-        if (getDeck() === active && active.change === revision) undoPageAction();
+        if (getDeck() === active && active.change === revision) replayPageAction('undo');
       });
     }
   }
 
-  function undoPageAction() {
+  function pagePosition(active, slide) {
+    return { slide, index: active.slides.indexOf(slide), parent: slide.parentNode, next: slide.nextSibling, selected: current };
+  }
+
+  function replayPageAction(direction) {
     const active = getDeck();
     if (!active || active.undoing) return;
     lastText = null;
     if (active.id) {
-      undoSaved().catch(error => inform(error.message));
+      replaySaved(direction).catch(error => inform(error.message));
       return;
     }
-    if (!history.length) return;
-    const { type, slide, index, parent, next, selected, inserted, copy } = history.pop();
+    const undoing = direction === 'undo';
+    const entry = (undoing ? history : future).pop();
+    if (!entry) return;
+    const { type, slide, index, parent, next, selected, copy } = entry;
+    const opposite = undoing ? future : history;
     if (type === 'text') {
+      opposite.push({ type, slide, copy: slide.cloneNode(true), selected: current });
       slide.replaceChildren(...copy.childNodes);
     } else {
-      const affected = active.slides.indexOf(inserted ?? slide);
-      if (affected >= 0) active.slides.splice(affected, 1);
-      if (inserted) inserted.remove();
-      else {
+      const previous = pagePosition(active, slide);
+      opposite.push(previous);
+      if (previous.index >= 0) active.slides.splice(previous.index, 1);
+      if (parent) {
         parent.insertBefore(slide, next);
         active.slides.splice(index, 0, slide);
+      } else {
+        slide.remove();
       }
     }
     current = selected;
     onChange();
     render({ motion: true, onlyNew: type !== 'text' });
-    if (undoPage.disabled && document.activeElement === document.body) findCard(current)?.querySelector('.selector').focus();
   }
 
   function keyNavigation(event) {
@@ -549,9 +565,13 @@ export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform
       return;
     }
     if (editable) return;
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !undoPage.disabled) {
-      event.preventDefault();
-      undoPageAction();
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === 'z' || (event.ctrlKey && key === 'y'))) {
+      const redoing = event.shiftKey || key === 'y';
+      if (!(redoing ? redoPage : undoPage).disabled) {
+        event.preventDefault();
+        replayPageAction(redoing ? 'redo' : 'undo');
+      }
       return;
     }
     if (!(zoomed != null || ui.mode === 'one') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -617,7 +637,8 @@ export function createBoard({ getDeck, beforeChange, onChange, undoSaved, inform
   $('close-panel').addEventListener('click', () => { ui.panel = false; renderMode(); savePreferences(); });
   $('previous').addEventListener('click', () => choose(current - 1));
   $('next').addEventListener('click', () => choose(current + 1));
-  undoPage.addEventListener('click', undoPageAction);
+  undoPage.addEventListener('click', () => replayPageAction('undo'));
+  redoPage.addEventListener('click', () => replayPageAction('redo'));
   $('add-first-page').addEventListener('click', () => pageAction(0, 'add'));
   document.addEventListener('keydown', keyNavigation);
 
