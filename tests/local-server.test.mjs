@@ -220,3 +220,27 @@ test('structural edits save slides inside their actual source wrappers', async t
   assert.equal((await app.send(api + '/undo', 'POST', { revision: duplicated.mtime })).status, 200);
   assert.equal(await readFile(path, 'utf8'), operations.at(-1)[1]);
 });
+
+test('an invalid outline does not hide other drafts or overwrite unrecoverable data', async t => {
+  const app = await harness(t);
+  const route = '/api/outline-drafts';
+  const outline = { title: '読める骨子', input: '', template: 'neoai', pages: [], revision: 0 };
+  assert.equal((await app.send(route + '/' + randomUUID(), 'PUT', outline)).status, 200);
+  for (const damaged of ['{ "broken"', '{ "pages": null }']) {
+    const id = randomUUID();
+    const file = join(app.directory, 'workspace', 'outlines', id + '.json');
+    await writeFile(file, damaged);
+    const list = await app.get(route);
+    assert.equal(list.status, 200);
+    const entries = await list.json();
+    assert.ok(entries.some(entry => entry.name === '読める骨子'));
+    assert.ok(entries.some(entry => entry.id === id && entry.name === '読み込めない骨子'));
+    const result = await app.get(route + '/' + id);
+    assert.equal(result.status, 422);
+    assert.ok((await result.json()).error.includes(file));
+    assert.equal((await app.send(route + '/' + id, 'PUT', outline)).status, 422);
+    assert.equal(await readFile(file, 'utf8'), damaged);
+    await writeFile(file, JSON.stringify(outline));
+    assert.equal((await app.get(route + '/' + id)).status, 200);
+  }
+});

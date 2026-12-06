@@ -18,6 +18,13 @@ const conflict = () => new WorkspaceError(409, 'ファイルが別の場所で�
 const digest = value => createHash('sha256').update(value).digest('hex');
 const bounded = (value, max) => typeof value === 'string' && value.length <= max;
 
+function validOutline({ title, input, template, pages, turns = [] } = {}) {
+  return bounded(title, 100) && bounded(input, 1200) && bounded(template, 100) &&
+    Array.isArray(pages) && pages.length <= 100 &&
+    pages.every(page => bounded(page?.title, 100) && bounded(page.message, 240) && bounded(page.evidence, 260)) &&
+    Array.isArray(turns) && turns.every(turn => ['user', 'assistant'].includes(turn?.role) && bounded(turn.content, 1200));
+}
+
 function read(path) {
   try { return readFileSync(path, 'utf8'); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
@@ -112,11 +119,21 @@ export function openLocalWorkspace(directory) {
     return join(folder, id + '.json');
   }
 
-  function readRecord(folder, id) {
+  function readRecord(folder, id, listing = false) {
     const path = jsonPath(folder, id);
     const text = read(path);
     if (text === null) return null;
-    return { ...JSON.parse(text), id, path, updatedAt: statSync(path).mtime.toISOString(), revision: digest(text) };
+    const updatedAt = statSync(path).mtime.toISOString();
+    let data;
+    try { data = JSON.parse(text); }
+    catch (error) {
+      if (folder !== outlines || !(error instanceof SyntaxError)) throw error;
+    }
+    if (folder === outlines && !validOutline(data ?? {})) {
+      if (listing) return { id, updatedAt, unreadable: true };
+      throw new WorkspaceError(422, '骨子を読み込めません。CLIで内容を確認してください。 ' + path);
+    }
+    return { ...data, id, path, updatedAt, revision: digest(text) };
   }
 
   function saveRecord(folder, id, revision, data) {
@@ -129,18 +146,13 @@ export function openLocalWorkspace(directory) {
   function listRecords(folder) {
     return readdirSync(folder, { withFileTypes: true })
       .filter(entry => entry.isFile() && entry.name.endsWith('.json') && recordId.test(entry.name.slice(0, -5)))
-      .map(entry => readRecord(folder, entry.name.slice(0, -5))).filter(Boolean)
+      .map(entry => readRecord(folder, entry.name.slice(0, -5), true)).filter(Boolean)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   function saveOutline(id, body) {
     const { title, input, template, pages, turns = [] } = body ?? {};
-    if (!bounded(title, 100) || !bounded(input, 1200) || !bounded(template, 100) ||
-        !Array.isArray(pages) || pages.length > 100 ||
-        !pages.every(page => bounded(page?.title, 100) && bounded(page.message, 240) && bounded(page.evidence, 260)) ||
-        !Array.isArray(turns) || !turns.every(turn => ['user', 'assistant'].includes(turn?.role) && bounded(turn.content, 1200))) {
-      throw invalid('骨子の入力内容を確認してください。');
-    }
+    if (!validOutline(body ?? {})) throw invalid('骨子の入力内容を確認してください。');
     return saveRecord(outlines, id, body.revision, {
       title, input, template,
       pages: pages.map(({ title, message, evidence }) => ({ title, message, evidence })),
@@ -160,8 +172,10 @@ export function openLocalWorkspace(directory) {
 
   return {
     listDecks, deck, createDeck, updateDeck, deleteDeck: id => remove(decks, id),
-    listOutlines: () => listRecords(outlines).map(({ id, title, pages, turns, input, updatedAt }) =>
-      ({ id, name: (title || pages[0]?.title || input || turns[0]?.content || '無題の骨子').trim().slice(0, 80), updatedAt })),
+    listOutlines: () => listRecords(outlines).map(({ id, title, pages, turns = [], input, updatedAt, unreadable }) => {
+      const name = unreadable ? '読み込めない骨子' : (title || pages[0]?.title || input || turns[0]?.content || '無題の骨子').trim().slice(0, 80);
+      return { id, name, updatedAt };
+    }),
     outline: id => readRecord(outlines, id), saveOutline,
     deleteOutline: id => remove(outlines, id + '.json'),
     listTemplates: () => listRecords(templates).map(({ id, name, description }) => ({ id, name, description })),
