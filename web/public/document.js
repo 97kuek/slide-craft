@@ -77,13 +77,61 @@ export function slideFields(slide) {
   return fields;
 }
 
+export function repeatableSlide(slides) {
+  const content = slides.filter(slide => !slide.matches('.cover, .title-slide, .section, .memo-page'));
+  return content.find(slide => slide.hasAttribute('data-storyboard-repeat')) ??
+    content.find(slide => slide.querySelector('.ttl') && slide.querySelector('.lead')) ??
+    content[0];
+}
+
+export function createPage(document, layout, { title = '', message = '', evidence = '' } = {}) {
+  const page = layout?.cloneNode(true) ?? document.createElement('section');
+  if (!layout) {
+    page.className = 'slide';
+    page.innerHTML = '<div class="ttl"></div><div class="lead"></div><div class="body"><div class="sb-ph"></div></div><div class="foot"></div>';
+  }
+  let heading = page.querySelector('.ttl');
+  if (!heading) {
+    heading = page.querySelector('h1, h2, h3');
+    if (!heading) {
+      heading = document.createElement('div');
+      page.prepend(heading);
+    }
+    heading.classList.add('ttl');
+  }
+  if (!page.querySelector('.lead')) {
+    const lead = document.createElement('div');
+    lead.className = 'lead';
+    heading.after(lead);
+  }
+  if (!page.querySelector('.sb-ph')) {
+    const placeholder = document.createElement('div');
+    placeholder.className = 'sb-ph';
+    (page.querySelector('.body') ?? page).append(placeholder);
+  }
+  const fields = new Map(slideFields(page).map(field => [field.id, field]));
+  editableText(heading, '.sec, script, style').set(title);
+  fields.get('message').write(message);
+  fields.get('placeholder').write(evidence);
+  return page;
+}
+
+const pageLayout = 'template[data-slide-craft-page-layout]';
+
+export function rememberPageLayout(document, layout) {
+  if (!layout || document.head.querySelector(pageLayout)) return;
+  const template = document.createElement('template');
+  template.setAttribute('data-slide-craft-page-layout', '');
+  template.content.append(createPage(document, layout));
+  document.head.append(template);
+}
+
 export function applyPageAction(deck, index, action, target) {
   const slide = deck.slides[index];
   if (action === 'add') {
-    const blank = deck.document.createElement('section');
-    blank.className = 'slide';
+    const layout = deck.document.head.querySelector(pageLayout)?.content.querySelector('section.slide');
+    const blank = createPage(deck.document, layout, { title: '新しいスライド' });
     if (deck.legacy) blank.dataset.legacyId = crypto.randomUUID();
-    blank.innerHTML = '<div class="ttl">新しいスライド</div><div class="lead"></div><div class="body"><div class="sb-ph"></div></div><div class="foot"></div>';
     if (slide) slide.after(blank);
     else deck.anchor.before(blank);
     const position = slide ? index + 1 : 0;

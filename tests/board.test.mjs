@@ -46,25 +46,38 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.ok(await description.evaluate(input => input.required && input.validity.valueMissing));
   await description.fill('発表用の白紙テンプレート');
   const unload = page.waitForEvent('dialog');
-  const reload = page.reload().catch(error => {
-    assert.match(error.message, /ERR_ABORTED|cancel/i);
-  });
+  await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
   const confirmation = await unload;
   assert.equal(confirmation.type(), 'beforeunload');
   await confirmation.dismiss();
-  await reload;
   assert.equal(await templateName.inputValue(), 'セミナーテンプレート');
   assert.equal(await description.inputValue(), '発表用の白紙テンプレート');
   await saveTemplate.click();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
-  await settings.locator('#template-file').setInputFiles({
-    name: '研究室テンプレート.html', mimeType: 'text/html',
-    buffer: Buffer.from('<style>body{font-family:Georgia,serif}</style><section class="slide"><div class="ttl">研究の背景</div><div class="lead"></div><div class="body"></div></section>'),
-  });
+  const kit = join(directory, 'template-assets');
+  await mkdir(join(kit, 'slides', 'styles'), { recursive: true });
+  await mkdir(join(kit, 'slides', 'figures'));
+  const registered = join(kit, 'slides', '研究室テンプレート.html');
+  await writeFile(registered, `<!doctype html><link rel="stylesheet" href="styles/theme.css">
+    <main>
+      <section class="slide cover"><div class="big">表紙</div></section>
+      <section class="slide lab-page" data-storyboard-repeat>
+        <div class="ttl">研究の背景</div><div class="lead"></div>
+        <div class="body"><img alt="研究室のロゴ" srcset="figures/lab.svg 1x"><div class="sb-ph"></div></div>
+      </section>
+      <section class="slide section"><div class="st">固定ページ</div></section>
+    </main>`);
+  await writeFile(join(kit, 'slides', 'styles', 'theme.css'), '@import "text.css"; .lab-page { background-image:url("../figures/lab.svg"); }');
+  await writeFile(join(kit, 'slides', 'styles', 'text.css'), 'body{font-family:Georgia,serif}');
+  await writeFile(join(kit, 'slides', 'figures', 'lab.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="32"><rect width="100" height="32"/></svg>');
+  await settings.locator('#template-file').setInputFiles(registered);
   await templateName.waitFor();
   assert.equal(await templateName.inputValue(), '研究室テンプレート');
   assert.ok(await description.evaluate(input => input.validity.valueMissing));
   await description.fill('研究室の進捗共有に使用');
+  await saveTemplate.click();
+  await settings.getByText(/素材を読み込めません.*theme.css/).waitFor();
+  await settings.locator('#template-assets').setInputFiles(kit);
   await saveTemplate.click();
   await settings.getByText('テンプレートを保存しました。', { exact: true }).waitFor();
   await settings.getByText('研究室テンプレート', { exact: true }).waitFor();
@@ -202,9 +215,22 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await template.selectOption({ label: '研究室テンプレート' });
   await openBoard.click();
   await page.getByText('実験計画.html', { exact: true }).waitFor();
-  const newSlide = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
+  const cover = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
+  await cover.locator('.cover').getByText('実験計画', { exact: true }).waitFor();
+  const newSlide = page.frameLocator('iframe[title="2ページ目のプレビュー"]');
   await newSlide.getByText('測定条件', { exact: true }).waitFor();
+  await newSlide.locator('.lab-page').getByText('比較条件を示す図', { exact: true }).waitFor();
   assert.match(await newSlide.locator('body').evaluate(body => getComputedStyle(body).fontFamily), /Georgia/);
+  assert.match(await newSlide.locator('.lab-page').evaluate(node => getComputedStyle(node).backgroundImage), /data:image\/svg\+xml/);
+  await newSlide.getByRole('img', { name: '研究室のロゴ' }).evaluate(async img => { await img.decode(); });
+  await page.frameLocator('iframe[title="4ページ目のプレビュー"]').getByText('固定ページ', { exact: true }).waitFor();
+  await page.reload();
+  const card = page.locator('.slide-card').nth(1);
+  await card.getByRole('button', { name: 'この後ろにページを追加' }).click();
+  const added = page.frameLocator('iframe[title="3ページ目のプレビュー"]');
+  await added.locator('.lab-page').getByText('新しいスライド', { exact: true }).waitFor();
+  await added.getByRole('img', { name: '研究室のロゴ' }).evaluate(async img => { await img.decode(); });
+  assert.equal(await added.locator('.lead').textContent(), '');
 });
 
 

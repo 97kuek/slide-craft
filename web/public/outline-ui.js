@@ -1,4 +1,4 @@
-import { openDocument, serialize, slideFields } from './document.js';
+import { createPage, openDocument, rememberPageLayout, repeatableSlide, serialize, slideFields } from './document.js';
 import { icon } from './board.js';
 
 const $ = id => document.getElementById(id);
@@ -12,31 +12,20 @@ function element(tag, text, className) {
 
 function outlineDocument(starter, pages, title) {
   const { document, slides } = openDocument(starter);
+  const sample = repeatableSlide(slides);
+  rememberPageLayout(document, sample);
   document.title = title;
+  const cover = slides.find(slide => slide.matches('.cover, .title-slide'));
+  if (cover) slideFields(cover).find(field => field.id === 'title')?.write(title);
   if (!pages.length) {
-    const titleSlide = slides.find(slide => slide.matches('.cover, .title-slide')) ?? slides[0];
-    if (titleSlide) slideFields(titleSlide).find(field => field.id === 'title')?.write(title);
-    return serialize(document);
+    if (!cover && slides[0]) slideFields(slides[0]).find(field => field.id === 'title')?.write(title);
+  } else {
+    const newSlides = pages.map(page => createPage(document, sample, {
+      title: page.title.trim(), message: page.message.trim(), evidence: page.evidence.trim(),
+    }));
+    if (sample) sample.replaceWith(...newSlides);
+    else slides.at(-1).after(...newSlides);
   }
-  const example = slides.find(slide => !slide.matches('.cover, .section, .title-slide') &&
-    slide.querySelector('.ttl') && slide.querySelector('.lead'))?.cloneNode(true);
-  const blank = document.createElement('section');
-  blank.className = 'slide';
-  blank.innerHTML = '<div class="ttl"></div><div class="lead"></div><div class="body"><div class="sb-ph"></div></div><div class="foot"></div>';
-  const newSlides = pages.map(page => {
-    const slide = (example ?? blank).cloneNode(true);
-    slide.querySelector('.ttl').textContent = page.title.trim();
-    slide.querySelector('.lead').textContent = page.message.trim();
-    const body = slide.querySelector('.body') ?? slide.appendChild(document.createElement('div'));
-    body.classList.add('body');
-    const placeholder = document.createElement('div');
-    placeholder.className = 'sb-ph';
-    placeholder.textContent = page.evidence.trim();
-    body.replaceChildren(placeholder);
-    return slide;
-  });
-  slides[0].before(...newSlides);
-  slides.forEach(slide => slide.remove());
   return serialize(document);
 }
 

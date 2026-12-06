@@ -1,6 +1,6 @@
 const virtualOrigin = 'https://local-file.invalid';
 const activeAsset = /^(?:data:|#)/i;
-const picture = /\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|woff2?|ttf)$/i;
+const picture = /\.(?:png|jpe?g|gif|webp|svg|avif|ico|bmp|woff2?|ttf|otf)$/i;
 const styles = /\.css$/i;
 const sourceAsset = /^\/api\/source-assets\/[0-9a-f]{16}\//;
 
@@ -9,6 +9,8 @@ function canReadSource(path) {
 }
 const notoFont = /^\/fonts\/noto-sans-jp\/(?:index\.css|files\/noto-sans-jp-[a-z0-9-]+\.woff2)$/;
 const oldNotoStylesheet = /^https:\/\/fonts\.googleapis\.com\/css2\?family=Noto\+Sans\+JP(?:[&:]|$)/i;
+const missingAsset = ref => new Error('素材を読み込めません。HTMLと素材を含むフォルダを選んでください。 ' + ref.slice(0, 150));
+const stylesheetPath = ref => oldNotoStylesheet.test(ref) ? '/fonts/noto-sans-jp/index.css' : null;
 const cssMarkup = text => text.replace(/<\/style/gi, '\\3c /style');
 
 function pathFor(ref, base) {
@@ -51,10 +53,11 @@ export function createResources(templates) {
   const local = new Map();
   const isPackaged = path => packaged.has(path) || notoFont.test(path ?? '');
 
-  function addFiles(files) {
+  function addFiles(files, { stripFolder = false } = {}) {
     for (const file of files) {
       if (file.size > 8 * 1024 * 1024 || !(picture.test(file.name) || styles.test(file.name))) continue;
-      local.set('/' + (file.webkitRelativePath || file.name), file);
+      const path = file.webkitRelativePath;
+      local.set('/' + (path && stripFolder ? path.slice(path.indexOf('/') + 1) : path || file.name), file);
     }
   }
 
@@ -95,18 +98,26 @@ export function createResources(templates) {
     }
   }
 
-  async function css(text, base, template, { temporary, keepTheme, preview } = {}, trail = new Set()) {
-    const urls = await replaceAsync(text, /(@import\s+(?:url\(\s*)?)(?:"([^"]+)"|'([^']+)'|([^\s;)]+))\s*\)?([^;]*);|url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, async match => {
+  async function css(text, base, template, { temporary, keepTheme, preview, strict } = {}, trail = new Set()) {
+    const urls = await replaceAsync(text, /\/\*[\s\S]*?\*\/|(@import\s+(?:url\(\s*)?)(?:"([^"]+)"|'([^']+)'|([^\s;)]+))\s*\)?([^;]*);|url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, async match => {
+      if (match[0].startsWith('/*')) return match[0];
       const imported = !!match[1];
       const ref = (match[2] ?? match[3] ?? match[4] ?? match[6] ?? match[7] ?? match[8] ?? '').trim();
-      if (!imported && activeAsset.test(ref)) return match[0];
-      const path = imported && oldNotoStylesheet.test(ref) ? '/fonts/noto-sans-jp/index.css' : resolve(ref, base, template);
-      if (!path || (keepTheme && isPackaged(path))) return temporary ? (imported ? '' : 'url("")') : match[0];
+      if (!ref || activeAsset.test(ref)) return match[0];
+      const path = (imported && stylesheetPath(ref)) || resolve(ref, base, template);
+      if (!path) {
+        if (strict) throw missingAsset(ref);
+        return temporary ? (imported ? '' : 'url("")') : match[0];
+      }
+      if (keepTheme && isPackaged(path)) {
+        const url = preview ? location.origin + path : path;
+        return imported ? '@import url("' + url + '")' + match[5] + ';' : 'url("' + url + '")';
+      }
       if (imported) {
         if (trail.has(path) || trail.size > 12 || !styles.test(path)) return '';
         const file = await readAsset(path, temporary);
         if (!file) return '';
-        const content = await css(await file.text(), path, template, { temporary, keepTheme, preview }, new Set([...trail, path]));
+        const content = await css(await file.text(), path, template, { temporary, keepTheme, preview, strict }, new Set([...trail, path]));
         const media = match[5].trim();
         return media ? '@media ' + media + ' {' + content + '}' : content;
       }
@@ -118,7 +129,7 @@ export function createResources(templates) {
   }
 
   async function bundle(doc, sourcePath, options = {}) {
-    const { temporary = false, keepTheme = false, onDisk = false } = options;
+    const { temporary = false, keepTheme = false, onDisk = false, strict = false } = options;
     const copy = doc.cloneNode(true);
     const base = sourcePath.startsWith('/') ? sourcePath : '/' + sourcePath;
     const chosen = doc.querySelector('meta[name="storyboard-template"]')?.content;
@@ -128,8 +139,10 @@ export function createResources(templates) {
 
     const styleTags = [...copy.querySelectorAll('style')];
     await Promise.all(links.map(async link => {
-      const path = resolve(link.getAttribute('href'), base, template);
+      const ref = link.getAttribute('href');
+      const path = stylesheetPath(ref) || resolve(ref, base, template);
       if (!path) {
+        if (strict && ref && !activeAsset.test(ref)) throw missingAsset(ref);
         if (temporary) link.remove();
         return;
       }
@@ -164,26 +177,38 @@ export function createResources(templates) {
     await Promise.all([...copy.querySelectorAll('[style]')].map(async node => {
       node.setAttribute('style', await css(node.getAttribute('style'), base, template, options));
     }));
+    async function imageUrl(ref) {
+      if (!ref || activeAsset.test(ref)) return ref;
+      const path = resolve(ref, base, template);
+      if (!path) {
+        if (strict) throw missingAsset(ref);
+        return temporary ? null : ref;
+      }
+      if (keepTheme && packaged.has(path)) return onDisk ? location.origin + path : path;
+      const file = await readAsset(path, temporary);
+      return file ? dataUrl(file) : null;
+    }
+
     const embeds = [
       ...[...copy.querySelectorAll('img[src], source[src]')].map(node => [node, 'src']),
       ...[...copy.querySelectorAll('svg image')].flatMap(node => ['href', 'xlink:href'].map(attr => [node, attr])),
     ];
     await Promise.all(embeds.map(async ([node, attr]) => {
-      const ref = node.getAttribute(attr);
-      if (!ref || activeAsset.test(ref)) return;
-      const path = resolve(ref, base, template);
-      if (!path && temporary) node.removeAttribute(attr);
-      if (!path) return;
-      if (keepTheme && packaged.has(path)) {
-        node.setAttribute(attr, onDisk ? location.origin + path : path);
-        return;
-      }
-      const file = await readAsset(path, temporary);
-      if (file) node.setAttribute(attr, await dataUrl(file));
+      const ref = await imageUrl(node.getAttribute(attr));
+      if (ref) node.setAttribute(attr, ref);
       else node.removeAttribute(attr);
     }));
-    if (temporary) copy.querySelectorAll('[srcset]').forEach(node => node.removeAttribute('srcset'));
-    else if (!keepTheme) copy.querySelectorAll('script[src]').forEach(node => {
+    await Promise.all([...copy.querySelectorAll('img[srcset], source[srcset]')].map(async node => {
+      const candidates = node.getAttribute('srcset').matchAll(/(data:[^\s]+|[^,\s]+)(?:(?<![,])\s+([^,]+))?/gi);
+      const sources = await Promise.all([...candidates].map(async ([, url, descriptor = '']) => {
+        const ref = await imageUrl(url.replace(/,+$/, ''));
+        return ref ? (ref + ' ' + descriptor).trim() : '';
+      }));
+      const value = sources.filter(Boolean).join(', ');
+      if (value) node.setAttribute('srcset', value);
+      else node.removeAttribute('srcset');
+    }));
+    if (!temporary && !keepTheme) copy.querySelectorAll('script[src]').forEach(node => {
       if (/\/board-link\.js$/i.test('/' + node.getAttribute('src'))) node.remove();
     });
     return copy;

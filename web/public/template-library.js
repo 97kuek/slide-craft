@@ -1,4 +1,6 @@
 import { icon } from './board.js';
+import { openDocument, rememberPageLayout, repeatableSlide, serialize } from './document.js';
+import { createResources } from './resources.js';
 
 const $ = id => document.getElementById(id);
 const path = '/api/templates';
@@ -40,18 +42,22 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
   const form = $('template-form');
   const library = $('template-library');
   const status = $('template-status');
+  const assetPicker = $('template-assets');
+  const assetName = $('template-assets-name');
   const fields = [$('template-name'), $('template-description'), $('template-html')];
-  const controls = [...form.querySelectorAll('button'), close, $('new-template'), $('template-file')];
+  const controls = [...form.querySelectorAll('button'), close, $('new-template'), $('template-file'), assetPicker];
   const read = () => Object.fromEntries(fields.map(field => [field.id.slice('template-'.length), field.value]));
   let builtIn = [];
   let current = null;
   let baseline = null;
   let busy = false;
+  let sourceName = '';
+  let sourceFiles = [];
 
   function isDirty() {
     if (form.hidden || !baseline) return false;
     const values = read();
-    return Object.keys(baseline).some(key => values[key] !== baseline[key]);
+    return sourceFiles.length > 0 || Object.keys(baseline).some(key => values[key] !== baseline[key]);
   }
 
   function canLeave() {
@@ -73,14 +79,17 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
     }
   }
 
-  function edit(record, imported = false) {
+  function edit(record, importedName = '') {
     current = record.id ? record : null;
+    sourceName = importedName;
+    sourceFiles = [];
+    assetName.textContent = '';
     form.hidden = false;
     library.hidden = true;
     $('template-form-title').textContent = current ? 'テンプレートを編集' : 'テンプレートを作成';
     $('delete-template').hidden = !current;
     fields.forEach(field => { field.value = record[field.id.slice('template-'.length)] ?? ''; });
-    baseline = imported ? { name: '', description: '', html: '' } : read();
+    baseline = importedName ? { name: '', description: '', html: '' } : read();
     fields[0].focus();
   }
 
@@ -119,8 +128,13 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
       };
       async function create(example) {
         const source = example ? item.example : item.starter;
-        const html = await textFrom(source);
+        let html = await textFrom(source);
         if (!dialog.open) return;
+        if (!example) {
+          const { document, slides } = openDocument(html);
+          rememberPageLayout(document, repeatableSlide(slides));
+          html = serialize(document);
+        }
         openDeck(html, (example ? 'サンプル' : '新しい資料') + '.html', { source });
         dialog.close();
       }
@@ -158,9 +172,29 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
     if (!file) return;
     run(async () => {
       if (file.size > limit) throw new Error('登録できるHTMLは12 MBまでです。');
-      edit({ name: file.name.replace(/\.html?$/i, '').slice(0, 80), html: await file.text() }, true);
+      edit({ name: file.name.replace(/\.html?$/i, '').slice(0, 80), html: await file.text() }, file.name);
     });
   });
+  assetPicker.addEventListener('change', () => {
+    const files = [...assetPicker.files];
+    assetPicker.value = '';
+    if (!files.length) return;
+    sourceFiles = files;
+    assetName.textContent = files[0].webkitRelativePath.split('/')[0];
+    status.textContent = '';
+  });
+
+  async function bundleTemplate(html) {
+    const resources = createResources(builtIn);
+    resources.addFiles(sourceFiles, { stripFolder: true });
+    const sources = sourceName ? sourceFiles.filter(file => file.name === sourceName) :
+      sourceFiles.filter(file => /\.html?$/i.test(file.name));
+    const nested = sources.length === 1 ? sources[0].webkitRelativePath : '';
+    const source = nested ? '/' + nested.slice(nested.indexOf('/') + 1) : '/' + (sourceName || 'template.html');
+    const { document } = openDocument(html);
+    return serialize(await resources.bundle(document, source, { keepTheme: true, strict: true }));
+  }
+
   $('cancel-template').addEventListener('click', () => {
     if (canLeave()) {
       showList();
@@ -170,7 +204,9 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
-      await api(current ? path + '/' + current.id : path, current ? 'PUT' : 'POST', { ...read(), revision: current?.revision });
+      const body = read();
+      if (!current || current.html !== body.html || sourceFiles.length) body.html = await bundleTemplate(body.html);
+      await api(current ? path + '/' + current.id : path, current ? 'PUT' : 'POST', { ...body, revision: current?.revision });
       showList();
       await refresh();
       status.textContent = 'テンプレートを保存しました。';

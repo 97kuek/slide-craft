@@ -168,8 +168,11 @@
         <label for="template-description">説明</label>
         <input id="template-description" maxlength="180" required>
         <label for="template-html">HTML</label>
-        <textarea id="template-html" rows="9" spellcheck="false" required aria-describedby="template-html-help"></textarea>
-        <p id="template-html-help" class="note">別の資料から登録する場合は、CSSや画像を埋め込んだHTMLを使えます。</p>
+        <textarea id="template-html" rows="9" spellcheck="false" required></textarea>
+        <div class="template-library-actions">
+          <label class="button quiet file-button action-link"><span class="icon icon-folder-open" aria-hidden="true"></span>素材フォルダを選ぶ<input id="template-assets" type="file" webkitdirectory multiple></label>
+          <span id="template-assets-name" class="note"></span>
+        </div>
         <div class="template-form-actions">
           <button id="save-template" class="primary" type="submit"><span class="icon icon-save" aria-hidden="true"></span>テンプレートを保存</button>
           <button id="delete-template" class="quiet template-delete" type="button" hidden><span class="icon icon-trash-2" aria-hidden="true"></span>削除</button>
