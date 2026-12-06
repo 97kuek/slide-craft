@@ -33,7 +33,7 @@ function structure(html) {
   collect(document);
   const legacy = find(document, node => node.tagName === 'script' &&
     attr(node, 'id') === 'sb-data' && attr(node, 'type') === 'application/json' && node.sourceCodeLocation?.endTag);
-  return { sections, legacy };
+  return { document, sections, legacy };
 }
 
 function legacyData(node) {
@@ -118,6 +118,59 @@ function updateLegacy(html, node, sections) {
   return html.slice(0, startTag.endOffset) + JSON.stringify(data).replaceAll('<', '\\u003c') + html.slice(endTag.startOffset);
 }
 
+// Non-slide elements anchor the places where slides can move. Slide count
+// changes must not shift the paths of nested wrappers or move other markup.
+function slideSlots({ document, sections }) {
+  const slides = new Set(sections);
+  const slots = new Map();
+  function visit(parent, path) {
+    let index = 0;
+    let group = [];
+    for (const child of children(parent)) {
+      if (slides.has(child)) {
+        group.push(child);
+      } else if (child.tagName) {
+        slots.set(path + ':' + index, { group, offset: child.sourceCodeLocation?.startOffset });
+        visit(child, path + '/' + index + ':' + child.tagName);
+        group = [];
+        index++;
+      }
+    }
+    const location = parent.sourceCodeLocation;
+    slots.set(path + ':' + index, { group, offset: location?.endTag?.startOffset ?? location?.endOffset });
+  }
+  const body = find(document, node => node.tagName === 'body');
+  visit(body, 'body');
+  return slots;
+}
+
+function replaceRanges(html, patches) {
+  let offset = 0;
+  const output = [];
+  for (const { start, end, value } of patches.sort((a, b) => a.start - b.start)) {
+    output.push(html.slice(offset, start), value);
+    offset = end;
+  }
+  return output.join('') + html.slice(offset);
+}
+
+function sectionText(html, section) {
+  const { startOffset, endOffset } = section.sourceCodeLocation;
+  return html.slice(startOffset, endOffset);
+}
+
+function updateSlots(patches, group, updates, insertion) {
+  for (const [i, section] of group.entries()) {
+    const { startOffset: start, endOffset: end } = section.sourceCodeLocation;
+    const extra = i === group.length - 1 ? updates.slice(group.length) : [];
+    patches.push({ start, end, value: [updates[i] ?? '', ...extra].join('\n\n') });
+  }
+  if (!group.length && updates.length) {
+    if (insertion == null) throw invalid('スライドの挿入位置を確認してください。');
+    patches.push({ start: insertion, end: insertion, value: updates.join('\n\n') });
+  }
+}
+
 export function mergeSource(html, changed) {
   if (typeof changed !== 'string') throw invalid('スライドのHTMLを指定してください。');
   const current = structure(html);
@@ -126,26 +179,29 @@ export function mergeSource(html, changed) {
     throw invalid('編集したスライドの構造を確認してください。');
   }
   if (current.legacy) return updateLegacy(html, current.legacy, edited.sections);
-  const originals = new Map(current.sections.map(section => {
-    const { startOffset, endOffset } = section.sourceCodeLocation;
-    return [serializeOuter(section), html.slice(startOffset, endOffset)];
-  }));
-  const updates = edited.sections.map(section => {
-    const { startOffset, endOffset } = section.sourceCodeLocation;
-    return originals.get(serializeOuter(section)) ?? changed.slice(startOffset, endOffset);
-  });
-  if (!current.sections.length) return html.replace(emptyMarker, updates.join('\n\n') + emptyMarker);
-  let offset = 0;
-  const result = [];
-  for (const [i, section] of current.sections.entries()) {
-    const { startOffset, endOffset } = section.sourceCodeLocation;
-    result.push(html.slice(offset, startOffset), updates[i] ?? '');
-    offset = endOffset;
+  const originals = new Map(current.sections.map(section => [serializeOuter(section), sectionText(html, section)]));
+  const update = section => originals.get(serializeOuter(section)) ?? sectionText(changed, section);
+  if (!current.sections.length) return html.replace(emptyMarker, () => edited.sections.map(update).join('\n\n') + emptyMarker);
+
+  const patches = [];
+  const fragment = !/<(?:html|body)(?:\s|>)/i.test(changed) && edited.sections.every(section => section.parentNode.tagName === 'body');
+  if (fragment && current.sections.every(section => section.parentNode === current.sections[0].parentNode)) {
+    // Older callers supply only the replacement slide sections.
+    updateSlots(patches, current.sections, edited.sections.map(update));
+  } else {
+    const before = slideSlots(current);
+    const after = slideSlots(edited);
+    for (const [key, { group }] of after) {
+      if (group.length && !before.has(key)) throw invalid('スライドの挿入位置を確認してください。');
+    }
+    for (const [key, { group, offset }] of before) {
+      updateSlots(patches, group, (after.get(key)?.group ?? []).map(update), offset);
+    }
   }
-  if (updates.length > current.sections.length) result.push('\n\n' + updates.slice(current.sections.length).join('\n\n'));
-  if (!updates.length && !html.includes(emptyMarker)) result.push(emptyMarker);
-  result.push(html.slice(offset));
-  return result.join('');
+  if (!edited.sections.length && !html.includes(emptyMarker)) {
+    patches.find(patch => patch.start === current.sections.at(-1).sourceCodeLocation.startOffset).value = emptyMarker;
+  }
+  return replaceRanges(html, patches);
 }
 
 const blankSlide = '<section class="slide"><div class="ttl"></div><div class="lead"></div>' +
@@ -157,30 +213,34 @@ export function applyLegacyAction(html, body, writeSlide) {
   if (legacy || n !== sections.length || !Number.isInteger(i) || i < 0 || i >= n) {
     throw new WorkspaceError(409, '資料のページ構成が変わりました。');
   }
-  const slides = sections.map(section => {
-    const { startOffset, endOffset } = section.sourceCodeLocation;
-    return html.slice(startOffset, endOffset);
-  });
+  const source = sections[i].sourceCodeLocation;
+  const patch = (start, end, value) => ({ start, end, value });
+  const replace = value => patch(source.startOffset, source.endOffset, value);
+  const insert = (offset, value) => patch(offset, offset, value);
   let current = i;
+  let patches = [];
   if (writeSlide) {
     const value = body.html;
     if (typeof value !== 'string') throw invalid('スライドのHTMLを指定してください。');
-    const section = structure(value).sections[0];
-    const location = section?.sourceCodeLocation;
+    const location = structure(value).sections[0]?.sourceCodeLocation;
     if (!location || location.startOffset !== 0 || location.endOffset !== value.length) throw invalid('スライドのHTMLを指定してください。');
-    slides[i] = value;
+    patches = [replace(value)];
   } else if (op === 'add' || op === 'dup') {
-    slides.splice(++current, 0, op === 'add' ? blankSlide : slides[i]);
+    patches = [insert(source.endOffset, '\n' + (op === 'add' ? blankSlide : sectionText(html, sections[i])))];
+    current++;
   } else if (op === 'del') {
-    slides.splice(i, 1);
-    current = Math.min(i, slides.length - 1);
+    patches = [replace(n === 1 && !html.includes(emptyMarker) ? emptyMarker : '')];
+    current = Math.min(i, n - 2);
   } else if (op === 'move' && Number.isInteger(j) && j >= 0 && j < n) {
-    slides.splice(j, 0, ...slides.splice(i, 1));
+    if (j !== i) {
+      const destination = sections[j].sourceCodeLocation;
+      patches = [replace(''), insert(j < i ? destination.startOffset : destination.endOffset, sectionText(html, sections[i]))];
+    }
     current = j;
   } else {
     throw invalid('ページ操作を確認してください。');
   }
-  return { html: slides.join('\n') || emptyMarker, current };
+  return { html: replaceRanges(html, patches), current };
 }
 
 export function replaceLegacyData(html, body) {

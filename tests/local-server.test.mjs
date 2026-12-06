@@ -184,3 +184,39 @@ test('embedded STORYBOARD JSON stays editable by the old and new interfaces', as
   await app.send(route + '/undo', 'POST', { revision: saved.revision });
   assert.equal(await readFile(path, 'utf8'), changed);
 });
+
+test('structural edits save slides inside their actual source wrappers', async t => {
+  const app = await harness(t);
+  const path = join(app.project, 'nested.html');
+  const a = "<section class='slide'>A</section>";
+  const b = "<section class='slide'>B</section>";
+  const c = "<section class='slide'>C</section>";
+  const html = (left, right) => "<!doctype html><body><main id='left'>" + left +
+    "<aside data-note='保つ'>区切り</aside></main><!-- keep -->" + "<main id='right'>" + right + "</main></body>";
+  const original = html(a, b);
+  await writeFile(path, original);
+  const query = '?w=nested.html';
+  const opened = await (await app.get('/api/source-file' + query)).json();
+  const api = '/api/decks/' + opened.id;
+  const operations = [
+    [html(a + a, b), html(a + '\n\n' + a, b)],
+    [html(a + c + a, b), html(a + '\n\n' + c + '\n\n' + a, b)],
+    [html(b + c + a, a), html(b + '\n\n' + c + '\n\n' + a, a)],
+    [html('', a), html('\n\n\n\n', a)],
+    [html(c, a), html('\n\n\n\n' + c, a)],
+  ];
+  let { revision } = opened;
+  for (const [edited, expected] of operations) {
+    const response = await app.send(api, 'PUT', { html: edited, revision });
+    const saved = await response.json();
+    assert.equal(response.status, 200, saved.error);
+    assert.equal(await readFile(path, 'utf8'), expected);
+    revision = saved.revision;
+  }
+  const legacy = await app.send('/deck/op' + query, 'POST', { op: 'dup', i: 0, n: 2, mtime: revision });
+  assert.equal(legacy.status, 200);
+  const duplicated = await legacy.json();
+  assert.equal(await readFile(path, 'utf8'), html('\n\n\n\n' + c + '\n' + c, a));
+  assert.equal((await app.send(api + '/undo', 'POST', { revision: duplicated.mtime })).status, 200);
+  assert.equal(await readFile(path, 'utf8'), operations.at(-1)[1]);
+});

@@ -32,7 +32,7 @@ export async function legacyRoute({ request, path, search, sources, history, rea
     return response(saved.html, saved.revision);
   }
   const { html, current } = applyLegacyAction(deck.sourceHtml, data, path === '/deck/save');
-  const saved = await history.update(deck.id, html, deck.revision);
+  const saved = await history.update(deck.id, html, deck.revision, true);
   if (path === '/deck/save') return { mtime: saved.revision };
   return response(saved.html, saved.revision, current);
 }
