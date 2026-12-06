@@ -509,6 +509,8 @@ const cliGuide = $('cli-guide');
 const copyCliCommand = $('copy-cli-command');
 const copyCliPath = $('copy-cli-path');
 let cliPath;
+let cliGuideVersion = 0;
+const copyTimers = new Map();
 
 function showCliCopied(button, copied) {
   button.querySelector('.icon-copy').hidden = copied;
@@ -517,9 +519,13 @@ function showCliCopied(button, copied) {
 }
 
 function openCliGuide(path, projectRoot) {
+  cliGuideVersion++;
   cliPath = path;
-  showCliCopied(copyCliCommand, false);
-  showCliCopied(copyCliPath, false);
+  for (const button of [copyCliCommand, copyCliPath]) {
+    clearTimeout(copyTimers.get(button));
+    copyTimers.delete(button);
+    showCliCopied(button, false);
+  }
   $('cli-copy-error').textContent = '';
   $('cli-save-first').hidden = Boolean(path);
   $('cli-guide-steps').hidden = !path;
@@ -548,12 +554,19 @@ const outline = setupOutline({
 $('cli-deck').addEventListener('click', () => { if (deck) openCliGuide(deck.path, deck.projectRoot); });
 $('close-cli-guide').addEventListener('click', () => cliGuide.close());
 async function copyCliText(button, text) {
+  const version = cliGuideVersion;
   $('cli-copy-error').textContent = '';
   try {
     await navigator.clipboard.writeText(text);
+    if (!cliGuide.open || cliGuideVersion !== version) return;
+    clearTimeout(copyTimers.get(button));
     showCliCopied(button, true);
+    copyTimers.set(button, setTimeout(() => {
+      showCliCopied(button, false);
+      copyTimers.delete(button);
+    }, 1600));
   } catch {
-    $('cli-copy-error').textContent = 'コピーできませんでした。';
+    if (cliGuide.open && cliGuideVersion === version) $('cli-copy-error').textContent = 'コピーできませんでした。';
   }
 }
 copyCliCommand.addEventListener('click', () => copyCliText(copyCliCommand, $('cli-command').textContent));

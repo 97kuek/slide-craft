@@ -175,6 +175,12 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await guide.getByRole('button', { name: 'コマンドをコピー' }).click();
   await guide.getByRole('button', { name: 'コマンドをコピー済み', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await guide.locator('#cli-command').textContent());
+  const pathCopy = guide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true });
+  const commandCopy = guide.getByRole('button', { name: 'コマンドをコピー', exact: true });
+  await Promise.all([pathCopy.waitFor(), commandCopy.waitFor()]);
+  await pathCopy.click();
+  await guide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), outlinePath);
   await guide.getByRole('button', { name: '閉じる' }).click();
   const changedOutline = JSON.parse(await readFile(outlinePath, 'utf8'));
   changedOutline.pages[0].evidence = '比較条件を示す図';
