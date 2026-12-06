@@ -48,12 +48,14 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
   let baseline = null;
   let busy = false;
 
-  function canLeave() {
-    if (busy) return false;
-    if (form.hidden || !baseline) return true;
+  function isDirty() {
+    if (form.hidden || !baseline) return false;
     const values = read();
-    return Object.keys(baseline).every(key => values[key] === baseline[key]) ||
-      window.confirm('保存していないテンプレートの変更を破棄しますか？');
+    return Object.keys(baseline).some(key => values[key] !== baseline[key]);
+  }
+
+  function canLeave() {
+    return !busy && (!isDirty() || window.confirm('保存していないテンプレートの変更を破棄しますか？'));
   }
 
   async function run(action) {
@@ -144,6 +146,11 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen }) {
   });
   close.addEventListener('click', () => { if (canLeave()) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (!canLeave()) event.preventDefault(); });
+  window.addEventListener('beforeunload', event => {
+    if (!dialog.open || !isDirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
   $('new-template').addEventListener('click', () => edit({ html: starterHtml }));
   $('template-file').addEventListener('change', event => {
     const [file] = event.target.files;

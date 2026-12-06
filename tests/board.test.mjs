@@ -45,6 +45,16 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await templateName.fill('セミナーテンプレート');
   assert.ok(await description.evaluate(input => input.required && input.validity.valueMissing));
   await description.fill('発表用の白紙テンプレート');
+  const unload = page.waitForEvent('dialog');
+  const reload = page.reload().catch(error => {
+    assert.match(error.message, /ERR_ABORTED|cancel/i);
+  });
+  const confirmation = await unload;
+  assert.equal(confirmation.type(), 'beforeunload');
+  await confirmation.dismiss();
+  await reload;
+  assert.equal(await templateName.inputValue(), 'セミナーテンプレート');
+  assert.equal(await description.inputValue(), '発表用の白紙テンプレート');
   await saveTemplate.click();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   await settings.locator('#template-file').setInputFiles({
