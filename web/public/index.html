@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ストーリーボード</title>
+<link rel="stylesheet" href="/board.css">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="wordmark" href="/" id="home">ストーリーボード</a>
+  <div class="account" id="account" hidden>
+    <span id="email"></span>
+    <button class="quiet" id="logout" title="ログアウト"><span class="icon icon-log-out" aria-hidden="true"></span><span class="sr-only">ログアウト</span></button>
+  </div>
+</header>
+<main>
+  <section class="login" id="login">
+    <div class="hero-mark" aria-hidden="true"><span class="icon icon-presentation"></span></div>
+    <h1>ストーリーボード</h1>
+    <p>HTMLのスライドを並べて文章を編集し、HTMLで書き出せます。</p>
+    <div id="google-button"></div>
+    <p class="note">Googleでログインすると、個人のワークスペースが作成されます。</p>
+    <a class="note" href="/privacy.html">プライバシーポリシー</a>
+  </section>
+  <section id="workspace" class="workspace" hidden>
+    <div class="workspace-heading">
+      <div><h1>マイ資料</h1><p>編集中の資料を保存し、別の端末からも続きを編集できます。</p></div>
+      <label class="button primary file-button"><span class="icon icon-folder-open" aria-hidden="true"></span> HTMLを開く<input id="html-file" type="file" accept=".html,.htm,text/html"></label>
+    </div>
+    <div id="drafts" class="drafts"></div>
+    <h2>テンプレートから作る</h2>
+    <div id="templates" class="templates"></div>
+  </section>
+  <section id="editor" class="storyboard" hidden>
+    <div class="bar">
+      <button class="ib" id="back" aria-label="‹ マイ資料" title="マイ資料へ戻る"><span class="icon icon-chevron-left" aria-hidden="true"></span></button>
+      <strong class="dt" id="deck-name"></strong>
+      <span class="sp"></span>
+      <span class="st" id="deck-state" role="status"></span>
+      <div class="board-tools" aria-label="資料の操作">
+        <label class="ib file-button" title="素材フォルダを追加"><span class="icon icon-folder-plus" aria-hidden="true"></span><span class="sr-only">素材フォルダを追加</span><input id="asset-folder" type="file" webkitdirectory multiple></label>
+        <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存"><span class="icon icon-save" aria-hidden="true"></span></button>
+        <button class="ib" id="export" aria-label="HTMLを書き出す" title="HTMLを書き出す"><span class="icon icon-download" aria-hidden="true"></span></button>
+        <button class="ib" id="open-ai" aria-label="AIで文章を整える" title="AIで文章を整える"><span class="icon icon-sparkles" aria-hidden="true"></span></button>
+      </div>
+      <div class="seg mode-controls" aria-label="表示形式">
+        <button id="view-grid" aria-label="一覧" title="一覧"><span class="icon icon-layout-grid" aria-hidden="true"></span></button>
+        <button id="view-one" aria-label="1枚" title="1枚"><span class="icon icon-square" aria-hidden="true"></span></button>
+      </div>
+      <div id="density" class="seg mode-controls" aria-label="表示サイズ">
+        <button id="grow" aria-label="大きく表示" title="大きく表示"><span class="icon icon-plus" aria-hidden="true"></span></button>
+        <button id="shrink" aria-label="小さく表示" title="小さく表示"><span class="icon icon-minus" aria-hidden="true"></span></button>
+      </div>
+      <button class="ib" id="open-panel" aria-label="メッセージラインを開く" title="メッセージラインを開く" hidden><span class="icon icon-panel-right-open" aria-hidden="true"></span></button>
+    </div>
+    <div class="main">
+      <div class="stage" id="stage">
+        <div id="slides" class="grid" aria-label="スライド一覧"></div>
+        <nav id="page-navigation" class="nav" aria-label="ページ移動" hidden>
+          <button class="ib" id="previous" aria-label="前のページ" title="前のページ"><span class="icon icon-arrow-left" aria-hidden="true"></span></button>
+          <span class="lb" id="page-number"></span>
+          <button class="ib" id="next" aria-label="次のページ" title="次のページ"><span class="icon icon-arrow-right" aria-hidden="true"></span></button>
+        </nav>
+      </div>
+      <aside id="message-panel" class="pn">
+        <div class="ph">
+          <h2>メッセージライン</h2>
+          <button class="ib" id="close-panel" aria-label="メッセージラインを閉じる" title="メッセージラインを閉じる"><span class="icon icon-panel-right-close" aria-hidden="true"></span></button>
+        </div>
+        <p class="hint">タイトルとメッセージを順に読んで、話の筋を確認する。</p>
+        <div id="messages"></div>
+      </aside>
+    </div>
+    <dialog id="ai-dialog" aria-labelledby="ai-heading">
+      <form id="ai-form" class="ai">
+        <div class="ai-heading">
+          <h2 id="ai-heading">AIで文章を整える</h2>
+          <button type="button" class="ib" id="close-ai" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+        </div>
+        <p id="ai-target" class="note"></p>
+        <label for="instruction">AIへの指示</label>
+        <textarea id="instruction" rows="3" maxlength="2000" required placeholder="例　専門用語を減らして、誰でも読める一文に"></textarea>
+        <p class="note">選択中のページの文章と指示をAIに送ります。</p>
+        <button id="ai-submit" type="submit" class="btn"><span class="icon icon-sparkles" aria-hidden="true"></span> AIに修正を依頼</button>
+        <div id="proposal" hidden></div>
+      </form>
+    </dialog>
+  </section>
+</main>
+<div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

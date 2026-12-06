@@ -1,0 +1,10 @@
+{
+  "name": "neoAI 提案資料",
+  "description": "表紙とメッセージラインから提案資料を組み立てる。",
+  "starter": "starter.html",
+  "stylesheets": [
+    "neoai-slide-v2.css",
+    "neoai-slide.css"
+  ],
+  "example": "examples/neoai.html"
+}

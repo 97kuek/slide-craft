@@ -1,0 +1,115 @@
+/* neoAI スライドフォーマット v2（2026-11 新スライドマスター neoAI_スライドマスター.pptx 準拠）
+   - neoai-slide.css の部品（表、.iss、.cmpw、.dg、.gantt など）はそのまま使え、見た目の土台だけを差し替える
+   - HTML では neoai-slide.css の代わりにこのファイルを1行読み込む（build.py new --theme v2）
+   - マスターとの対応（960x540pt → 1280x720px、1pt≒1.33px）
+       表紙（提案）  : 紫ベタ、左上に宛名、白の大見出し、右下に白ロゴ        .cover
+       表紙（社内）  : ベージュ FAF3ED、紫の大見出し、右下に紫ロゴ           .cover.beige
+       章扉          : 紫ベタ、大きい番号（1行）＋章名、右上に白ロゴ          .section
+       本文          : 左上に紫のタイトル 14pt、その下に黒太字のメッセージ 20pt、右上に鳥マーク、
+                       下端に紫→薄紫のグラデーション帯（Confidential と著作権）、右下に紫のページ番号
+       見積          : 左列が斜線のグレー、行を濃紫の線で区切る                .est
+       ガント（週）  : 灰色の見出し、紫＝弊社、薄紫＝両社、灰＝貴社、点線＝本来の期間 .wg */
+@import url("neoai-slide.css");
+
+:root{ --p:#4D2EC3; --pd:#2E1A86; --tint:#DBD5F3; --beige:#FAF3ED; --g1:#F2F2F2; --g2:#D9D9D9; --g3:#7F7F7F; --ink:#1A1A1A; }
+
+/* 本文スライド：タイトル（14pt）＋メッセージ（20pt 太字） */
+.ttl{top:10px;height:auto;padding:0 90px 0 23px;display:block;font-size:19px;font-weight:700;line-height:1.35;color:var(--p)}
+.ttl .sec{font-weight:700}
+.lead{top:38px;padding:0 90px 0 23px;font-size:25px;line-height:1.4;font-weight:700;color:var(--ink)}
+.slide:not(.cover):not(.section):not(.title-slide)::before{content:"";position:absolute;right:30px;top:16px;width:46px;height:25px;background:url(assets/v2/mark-purple.svg) center/contain no-repeat;z-index:2}
+.body{top:124px;bottom:52px}
+@supports (top:anchor(--lead bottom)){ .body{top:max(124px, calc(anchor(--lead bottom, 100px) + 24px))} }
+/* 出典（.cite）は本文の文字サイズの検査から外す。見積の契約条件（.terms）、週次ガント（.wg）も同じ */
+.cite{font-size:12.5px;color:var(--sub);line-height:1.45}
+
+/* フッター：下端のグラデーション帯＋右下のページ番号（<div class="foot"></div> と空で書く） */
+.foot,.foot:empty{height:12px;padding:0 0 0 46px;gap:20px;background:linear-gradient(90deg,var(--p) 0%,var(--p) 45%,#C9C0F0 100%);color:#fff;font-size:8.5px}
+.foot:empty::before{content:"Confidential";background:none;padding:0;height:auto;line-height:12px;color:#fff;width:auto}
+.foot:empty::after{content:"© neoAI Inc. All Rights Reserved.";line-height:12px}
+.slide:has(> .foot:empty)::after{bottom:16px;right:44px;height:auto;font-size:15px;font-weight:700;color:var(--p)}
+
+/* 表紙（提案書）：紫ベタ。<div class="ct"><div class="to">宛名 御中</div><div class="big">タイトル</div><div class="dt">日付　株式会社neoAI</div></div> */
+.cover{background:var(--p)}
+.cover::before{left:auto;right:26px;top:auto;bottom:38px;width:350px;height:68px;background:url(assets/v2/logo-white.svg) right center/contain no-repeat}
+.cover .ct{position:static;color:#fff}
+.cover .ct .to{position:absolute;left:46px;top:28px;font-size:25px;font-weight:700;line-height:1.4}
+.cover .ct .big{position:absolute;left:68px;top:250px;right:60px;margin:0;font-size:52px;font-weight:700;line-height:1.32}
+.cover .ct .dt{position:absolute;left:68px;top:452px;margin:0;font-size:23px;font-weight:500}
+.cover .ct .sub-t{position:absolute;left:68px;top:200px;font-size:26px;font-weight:700;opacity:.9}
+/* 社内向け表紙：ベージュ */
+.cover.beige{background:var(--beige)}
+.cover.beige::before{background-image:url(assets/v2/logo-purple.svg)}
+.cover.beige .ct{color:var(--p)}
+.cover.beige .ct .dt{color:var(--ink)}
+
+/* 章扉：紫ベタ、番号は縦に2桁 */
+.section{background:var(--p)}
+.section::before{content:"";position:absolute;right:30px;top:18px;width:110px;height:22px;background:url(assets/v2/logo-white.svg) right center/contain no-repeat}
+.section .no{left:120px;top:268px;width:auto;font-size:96px;font-weight:700;color:#fff;line-height:1;letter-spacing:.02em;white-space:nowrap}
+.section .st{left:330px;top:296px;font-size:40px;font-weight:700;color:#fff;white-space:nowrap}
+.section .ss{position:absolute;left:330px;top:356px;font-size:20px;color:#fff;opacity:.85}
+
+/* 見積：<table class="est"><tr><th>件名</th><td>…</td></tr>…</table> */
+table.est{font-size:18.5px;border-top:1.5px solid var(--pd)}
+table.est th{width:190px;background:repeating-linear-gradient(135deg,#F7F7F7 0 6px,#ECECEC 6px 7px);color:var(--ink);font-weight:700;text-align:center;vertical-align:middle;font-size:18.5px;border-bottom:1.5px solid var(--pd)}
+table.est td{border-bottom:1.5px solid var(--pd);vertical-align:middle;padding:8px 22px;line-height:1.5}
+table.est td.b{font-weight:700}
+table.est ul{margin:0;padding-left:20px}
+table.est .terms{font-size:12.5px;line-height:1.5}
+table.est .terms ul ul{margin:0;padding-left:28px}
+
+/* 週次ガント（マスター p.13 の型）。
+   <div class="wg" style="--n:16">  … --n は週の列数
+     <div class="wg-h"><div class="it">項目</div><div class="mos"><span style="--s:1;--e:4">12月</span>…</div></div>
+     <div class="wg-w"><div></div><div class="ws"><span>1w</span>…</div></div>
+     <div class="wg-r"><div class="it">要件定義</div><div class="tr"><i class="b" style="--s:1;--e:4"></i></div></div>
+   バー：.b＝弊社、.b.both＝両社、.b.you＝貴社、.b.ghost＝本来の期間（点線）。マイルストーン：<i class="ms" style="--s:3">★<small>中間報告</small></i> */
+.wg{--n:12;--iw:250px;font-size:15px;border-bottom:1px solid var(--g2)}
+.wg-h,.wg-w,.wg-r{display:grid;grid-template-columns:var(--iw) 1fr}
+.wg-h{background:#E8E8E8;font-weight:700}
+.wg-h .it{grid-row:span 1;display:flex;align-items:center;justify-content:center}
+.wg-h .mos{position:relative;height:30px;background:linear-gradient(to right,#fff 1px,transparent 1px) 0 0/calc(100% / var(--n) * 4) 100%}
+.wg-h .mos span{position:absolute;top:0;bottom:0;left:calc((var(--s) - 1) / var(--n) * 100%);width:calc((var(--e) - var(--s) + 1) / var(--n) * 100%);display:flex;align-items:center;justify-content:center;border-left:1px solid #fff}
+.wg-w{background:#E8E8E8;font-size:13px}
+.wg-w .ws{display:grid;grid-template-columns:repeat(var(--n),1fr);text-align:center;padding:2px 0 4px}
+.wg-r .it{padding:0 10px;display:flex;align-items:center;background:#F7F7F7;border-top:1px solid var(--g2);line-height:1.3}
+.wg-r .it small{color:var(--g3);font-size:12px;margin-left:4px}
+.wg-r .tr{position:relative;min-height:var(--rh,36px);border-top:1px solid var(--g2);background:linear-gradient(to right,var(--g2) 1px,transparent 1px) 0 0/calc(100% / var(--n)) 100%}
+.wg-r .b{position:absolute;top:5px;bottom:5px;left:calc((var(--s) - 1) / var(--n) * 100%);width:calc((var(--e) - var(--s) + 1) / var(--n) * 100%);background:var(--p);color:#fff;font-style:normal;font-size:12.5px;font-weight:700;display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:visible}
+.wg-r .b.both{background:#B9AEEB;color:var(--pd)}
+.wg-r .b.you{background:var(--g3)}
+.wg-r .b.ghost{background:repeating-linear-gradient(135deg,#F1F1F1 0 6px,#E4E4E4 6px 8px);border:1.5px dashed #9A9A9A;color:#6A6A6A;z-index:0}
+.wg-r .b:not(.ghost){z-index:1}
+.wg-r .ms{position:absolute;top:50%;left:calc((var(--s) - .5) / var(--n) * 100%);transform:translate(-50%,-50%);color:var(--p);font-style:normal;font-size:13px;text-align:center;line-height:1.05;font-weight:700;white-space:nowrap}
+.wg-r .ms small{display:block;font-size:10.5px}
+.wg-r.grp .it{background:#E8E8E8;font-weight:700}
+.wg-lg{display:flex;gap:18px;justify-content:flex-end;font-size:16px;margin-bottom:6px;color:var(--ink)}
+.wg-lg i{display:inline-block;width:13px;height:13px;margin-right:5px;vertical-align:-1px;background:var(--p)}
+.wg-lg i.both{background:#B9AEEB} .wg-lg i.you{background:var(--g3)} .wg-lg i.ghost{background:#EEE;border:1.5px dashed #9A9A9A}
+
+/* As-Is／To-Be（マスター p.6 の型）：見出しは As-Is＝濃グレー、To-Be＝紫、効果＝濃紫。To-Be のセルは薄紫 */
+.atb{display:grid;grid-template-columns:var(--c1,170px) 1fr 34px 1fr var(--c4,150px);grid-template-rows:44px;grid-auto-rows:var(--r,auto);gap:12px 8px;align-items:stretch}
+.atb .hd{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:20px;height:44px}
+.atb .hd.k{background:none;border:none;color:var(--sub);justify-content:flex-start;font-size:17px;padding-left:4px}
+.atb .hd.as{background:#595959;padding:0} .atb .hd.to{background:var(--p);padding:0} .atb .hd.ef{background:var(--pd);color:#fff;border:none;padding:0}
+.atb .k{border:1px solid #BFBFBF;padding:10px 14px;font-weight:700;display:flex;align-items:center;font-size:18.5px;line-height:1.45}
+.atb .as{background:var(--g1);padding:12px 16px;display:flex;align-items:center;font-size:17.5px;line-height:1.55}
+.atb .ar{display:flex;align-items:center;justify-content:center}
+.atb .ar::before{content:"";width:22px;height:34px;background:var(--p);clip-path:polygon(0 0,45% 0,100% 50%,45% 100%,0 100%,55% 50%)}
+.atb .to{background:var(--tint);padding:12px 16px;display:flex;align-items:center;font-weight:700;font-size:17.5px;line-height:1.55}
+.atb .ef{border:2px solid var(--pd);color:var(--p);font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;line-height:1.4;padding:6px}
+
+/* 比較の表・白地（cmpw）は、v2 では列の間に余白を取る（罫線が列ごとに切れ、列の区切りが読みやすい） */
+table.cmpw{border-collapse:separate;border-spacing:18px 0;width:calc(100% + 36px);margin:0 -18px}
+.cmpw th,.cmpw td{padding-left:2px;padding-right:2px}
+/* 羅列の表（機能の一覧、前提条件など）は列の間を空けず、罫線を横に通す */
+table.cmpw.list{border-collapse:collapse;border-spacing:0;width:100%;margin:0}
+table.cmpw.list th,table.cmpw.list td{padding-left:10px;padding-right:10px}
+
+/* 矢羽（工程の流れ）：<div class="chev"><div>工程1</div><div>工程2</div></div>。強調する工程は .on */
+.chev{display:flex;gap:4px}
+.chev > div{flex:1;position:relative;background:var(--tint);color:var(--pd);font-weight:700;font-size:16px;line-height:1.35;padding:10px 10px 10px 26px;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,0 100%,16px 50%);display:flex;align-items:center;min-height:56px}
+.chev > div:first-child{clip-path:polygon(0 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,0 100%);padding-left:14px}
+.chev > div.on{background:var(--p);color:#fff}
+.chev > div.you{background:#E4E4E4;color:var(--ink)}

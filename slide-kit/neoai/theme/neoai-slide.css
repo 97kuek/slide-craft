@@ -1,0 +1,294 @@
+/* neoAI スライドフォーマット（HTML 版）共通スタイル
+   - 画像はこの CSS からの相対パス（assets/）で解決されるため、案件フォルダに画像をコピーしない
+   - 使い方は README.md を参照 */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap");
+
+:root{ --p:#4930BC; --tint:#EEEBF9; --g1:#F2F2F2; --g2:#D9D9D9; --ink:#232323; --sub:#595959; --red:#E00000; }
+*{box-sizing:border-box}
+body{margin:0;background:#E5E5E5;font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",Arial,sans-serif;color:var(--ink)}
+.deck{display:flex;flex-direction:column;align-items:center;gap:24px;padding:24px 16px 48px;counter-reset:pg}
+.slide{width:1280px;height:720px;background:#fff;position:relative;overflow:hidden;flex:none;box-shadow:0 2px 12px rgba(0,0,0,.12);counter-increment:pg}
+@media (max-width:1320px){.slide{zoom:calc((100vw - 32px)/1280px)}}
+
+/* タイトル・リード（マスター：タイトル 0〜0.47in、本文 0.49〜1.22in）
+   文字の大きさ：1pt≒1.33px。ワンメッセージ（リード）23px≒17pt、本文・表 18.5px≒14pt（最低 16px≒12pt）。
+   図の中、ガント、行数の多い表（.t-sm）は小さくてよい */
+.ttl{position:absolute;left:0;top:0;width:100%;height:45px;padding:0 24px 4px 19px;display:flex;align-items:flex-end;font-size:24px;font-weight:600;color:var(--p)}
+.ttl .sec{font-weight:600;margin-right:10px}
+.lead{position:absolute;left:0;top:47px;width:100%;padding:8px 24px 0 19px;font-size:23px;line-height:1.45;font-weight:600;anchor-name:--lead}
+/* 本文の上端：リードと本文の間に、タイトルとリードの間と同じ余白（文字の下端から上端まで約25px）をあける。
+   リードの箱の下端には行間の余り（約7px）があるので、箱から 18px 下げる。
+   1行のリードなら従来どおり 132px、2行以上なら本文が自動で下がる（本文の style で top を指定する必要はない） */
+.slide{anchor-scope:--lead}
+.body{position:absolute;left:48px;right:48px;top:132px;bottom:56px}
+@supports (top:anchor(--lead bottom)){ .body{top:max(132px, calc(anchor(--lead bottom, 114px) + 18px))} }
+
+/* フッター：<div class="foot"><span class="cf">Confidential</span><span>© neoAI Inc. All Rights Reserved</span><span class="pg"></span></div>
+   ロゴとページ番号は CSS で自動付与 */
+.foot{position:absolute;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;gap:16px;padding:0 18px;font-size:10px;color:var(--sub)}
+.foot::before{content:"";width:89px;height:17px;background:url(assets/neoai_logo.png) left center/contain no-repeat}
+.foot .cf{color:var(--red)}
+.foot .pg{margin-left:auto;font-size:11px}
+.foot .pg:empty::after{content:counter(pg)}
+
+/* 表紙・章扉・無地 */
+.cover{background:url(assets/cover_bg.png) center/cover no-repeat}
+.cover::before{content:"";position:absolute;left:62px;top:205px;width:300px;height:58px;background:url(assets/neoai_logo_cover.png) left center/contain no-repeat}
+/* 表紙：<div class="ct"><div class="to">〇〇 御中</div><div class="big">タイトル</div><div class="dt">日付</div></div>
+   宛名とタイトルは近づけ、日付は下に離して小さく */
+.cover .ct{position:absolute;left:96px;top:315px;color:var(--p);font-size:28px;font-weight:600;line-height:1.5}
+.cover .ct .big{display:block;font-size:42px;font-weight:700;line-height:1.35;margin-top:6px}
+.cover .ct .dt{font-size:25px;margin-top:116px}
+.section{background:url(assets/section_bg.png) center/cover no-repeat}
+.section .no{position:absolute;left:67px;top:180px;font-size:96px;font-weight:500;color:var(--p);letter-spacing:.02em}
+/* 章扉の線は背景画像に含まれる */
+.section .st{position:absolute;left:67px;top:340px;font-size:34px;font-weight:600;color:var(--p)}
+.plain{background:url(assets/plain_bg.png) center/cover no-repeat}
+
+/* 表 */
+table{border-collapse:collapse;width:100%;font-size:18.5px}
+th,td{border-bottom:1px solid var(--g2);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.55}
+th{background:var(--p);color:#fff;font-weight:600;font-size:17px}
+td.n,th.n{text-align:right;white-space:nowrap}
+td.c,th.c{text-align:center;white-space:nowrap}
+tr.sum td{font-weight:700;background:var(--g1)}
+tr.grp td{font-weight:700;background:var(--tint);color:var(--p)}
+.t-sm{font-size:16.5px} .t-sm th{font-size:16px} .t-sm td,.t-sm th{padding:6px 8px;line-height:1.45}
+
+/* よく使う部品 */
+.split{display:grid;grid-template-columns:600px 1fr;gap:36px;height:100%}
+.sub{font-size:16px;color:var(--sub);line-height:1.6;margin:12px 0 0}
+.ov{display:flex;flex-direction:column;gap:6px}
+.ov .row{display:grid;grid-template-columns:200px 1fr;border-top:2px solid var(--p);border-bottom:2px solid var(--p)}
+.ov .lab{background:var(--g1);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:600}
+.ov .txt{padding:10px 24px;font-size:18.5px;line-height:1.55}
+.ov .txt ul{margin:0;padding-left:20px}
+.note-box{background:var(--g1);padding:10px 18px;font-size:16px;line-height:1.6;margin-top:12px}
+.note-box ul{margin:0;padding-left:18px}
+ul.plain-list{margin:0;padding-left:20px;font-size:18.5px;line-height:1.7}
+.memo{display:none !important} /* 社内メモは HTML に書かない。残っていても画面と PDF に出さない（build.py pdf/bundle は取り除く） */
+/* 社内メモのページ：表紙より前に置く。画面だけに出し、ページ番号に数えない。PDF と単体 HTML には出さない（build.py が取り除く） */
+.slide.memo-page{counter-increment:none;background:#fff7f5;outline:4px dashed var(--red);outline-offset:-14px;padding:56px 64px;box-sizing:border-box;overflow:auto}
+.memo-page .mp-h{font-size:28px;font-weight:700;color:var(--red);margin-bottom:6px}
+.memo-page .mp-s{font-size:14px;color:var(--sub);margin-bottom:22px}
+.memo-page ul{margin:0;padding-left:1.2em;font-size:17px;line-height:1.7}
+.memo-page li b{color:var(--red)}
+@media print{.slide.memo-page{display:none !important}}
+
+/* 印刷・PDF（1280x720 で1枚1ページ） */
+@page{size:1280px 720px;margin:0}
+@media print{
+  body{background:#fff}
+  .deck{display:block;padding:0}
+  .slide{box-shadow:none;zoom:1 !important;page-break-after:always;break-after:page}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+/* タイトルスライド（pptx「タイトル」レイアウト相当、フッターあり）
+   <section class="slide title-slide"><div class="tt"><div class="to">顧客名 御中</div><div class="tm">タイトル</div><div class="td">日付</div></div>（foot）</section> */
+.title-slide{background:url(assets/title_bg.png) center/cover no-repeat}
+.title-slide .tt{position:absolute;left:136px;top:250px;color:var(--p);font-weight:700}
+.title-slide .to{font-size:24px}
+.title-slide .tm{font-size:40px;margin-top:22px;line-height:1.4}
+.title-slide .ts{font-size:20px;margin-top:6px;font-weight:600}
+.title-slide .td{font-size:20px;margin-top:28px}
+
+/* フッターの省略形：<div class="foot"></div> と空で書けば、ロゴ・Confidential・コピーライト・ページ番号を CSS で付ける */
+.foot:empty::before{content:"Confidential";width:auto;height:17px;padding-left:105px;line-height:17px;color:var(--red);background:url(assets/neoai_logo.png) left center/89px 17px no-repeat}
+.foot:empty::after{content:"© neoAI Inc. All Rights Reserved"}
+.slide:has(> .foot:empty)::after{content:counter(pg);position:absolute;right:18px;bottom:0;height:34px;display:flex;align-items:center;font-size:11px;color:var(--sub)}
+
+/* 色は紫1色＋グレー。番号チップ（A〜E など）は全部同じ色 */
+.chip{display:inline-block;font-size:13px;font-weight:700;color:#fff;background:var(--p);padding:2px 10px;border-radius:4px;margin-right:8px;vertical-align:2px}
+td .chip{font-size:11px;padding:0 7px;vertical-align:1px}
+.chip.o{background:#fff;color:var(--p);border:1px solid var(--p)}
+.h2{font-size:18px;font-weight:700;color:var(--p);border-left:4px solid var(--p);padding-left:8px;margin:0 0 8px}
+.h2 span{font-size:12px;font-weight:600;color:var(--sub);margin-left:10px}
+
+/* 図：アイコン付きノード・矢印・区画（構成図・通信フロー）
+   <div class="dg"><div class="zone"><div class="zl">お客様環境</div><div class="node"><i class="ic ic-server"></i>MCPサーバ<small>ベンダー様</small></div></div>
+   <div class="arw"><span>MCP</span></div><div class="node hl"><i class="ic ic-ai"></i>neoAI Chat</div></div> */
+.dg{display:flex;align-items:center}
+.dg.col{flex-direction:column;align-items:stretch}
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 14px;border:1.5px solid var(--g2);border-radius:6px;background:#fff;font-size:13px;font-weight:600;line-height:1.35;text-align:center;min-width:120px}
+.node .ic{font-size:34px;color:var(--p)}
+.node small{font-weight:400;font-size:11px;color:var(--sub)}
+.node.hl{border-color:var(--p);background:var(--tint)}
+.node.dim{opacity:.55}
+.zone{position:relative;border:1.5px dashed var(--g2);border-radius:8px;padding:30px 14px 14px;display:flex;gap:14px;align-items:center}
+.zone.hl{border-color:var(--p)}
+.zone > .zl{position:absolute;top:7px;left:12px;font-size:12px;font-weight:700;color:var(--sub)}
+.arw{flex:1;min-width:48px;height:2px;background:var(--p);position:relative;margin:0 8px}
+.arw::after{content:"";position:absolute;right:-1px;top:-5px;border:6px solid transparent;border-left:9px solid var(--p);border-right:0}
+.arw.both::before{content:"";position:absolute;left:-1px;top:-5px;border:6px solid transparent;border-right:9px solid var(--p);border-left:0}
+.arw.dash{background:repeating-linear-gradient(90deg,var(--p) 0 6px,transparent 6px 10px)}
+.arw > span{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:11.5px;font-weight:600;color:var(--p);white-space:nowrap}
+.arw > span.b{bottom:auto;top:6px}
+.varw{width:2px;min-height:28px;background:var(--p);margin:6px auto;position:relative}
+.varw::after{content:"";position:absolute;bottom:-1px;left:-5px;border:6px solid transparent;border-top:9px solid var(--p);border-bottom:0}
+
+/* アイコン：<i class="ic ic-server"></i>。大きさは font-size、色は color で変える */
+.ic{display:inline-block;width:1em;height:1em;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat;vertical-align:-.15em}
+.ic-pc{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='1.5'/%3E%3Cpath d='M8 20h8M12 16v4'/%3E%3C/svg%3E")}
+.ic-user{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c0-4 3.6-6 8-6s8 2 8 6'/%3E%3C/svg%3E")}
+.ic-users{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5'/%3E%3Ccircle cx='17' cy='9' r='2.8'/%3E%3Cpath d='M17 14.5c2.8 0 4.5 1.8 4.5 4.5'/%3E%3C/svg%3E")}
+.ic-server{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='7.5' rx='1.2'/%3E%3Crect x='4' y='13.5' width='16' height='7.5' rx='1.2'/%3E%3Cpath d='M8 6.8h.01M8 17.3h.01M12 6.8h5M12 17.3h5'/%3E%3C/svg%3E")}
+.ic-db{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='5.5' rx='8' ry='3'/%3E%3Cpath d='M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E")}
+.ic-cloud{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 19h10.5a4.5 4.5 0 0 0 .4-9A6.5 6.5 0 0 0 5.4 10.6 4.3 4.3 0 0 0 7 19z'/%3E%3C/svg%3E")}
+.ic-fw{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='1'/%3E%3Cpath d='M3 9.3h18M3 14.7h18M9 4v5.3M15 4v5.3M6 9.3v5.4M12 9.3v5.4M18 9.3v5.4M9 14.7V20M15 14.7V20'/%3E%3C/svg%3E")}
+.ic-ai{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9z'/%3E%3Cpath d='M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z'/%3E%3C/svg%3E")}
+.ic-chat{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H10l-5 4v-4H4z'/%3E%3Cpath d='M8 9.5h8M8 12.5h5'/%3E%3C/svg%3E")}
+.ic-doc{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8.5L19 7.5V21H6z'/%3E%3Cpath d='M14 3v5h5M9 12h7M9 15.5h7'/%3E%3C/svg%3E")}
+.ic-lock{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.5' width='14' height='10.5' rx='1.5'/%3E%3Cpath d='M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v3'/%3E%3C/svg%3E")}
+.ic-key{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='12' r='4.5'/%3E%3Cpath d='M12.5 12H21M18 12v3.5M21 12v3'/%3E%3C/svg%3E")}
+.ic-plug{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4'/%3E%3C/svg%3E")}
+.ic-tool{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 4.5a4.5 4.5 0 0 0-5.6 5.9L3.5 15.8l2.8 2.8 5.4-5.4a4.5 4.5 0 0 0 5.9-5.6l-2.8 2.8-2.4-.4-.4-2.4z'/%3E%3C/svg%3E")}
+.ic-mic{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6'/%3E%3C/svg%3E")}
+.ic-bank{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9.5L12 4l9 5.5zM5 21h14M6 12v6M10 12v6M14 12v6M18 12v6M3.5 21h17'/%3E%3C/svg%3E")}
+.ic-mail{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='1.5'/%3E%3Cpath d='M3.5 6l8.5 7 8.5-7'/%3E%3C/svg%3E")}
+.ic-search{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='M15 15l5.5 5.5'/%3E%3C/svg%3E")}
+.ic-gear{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3.2'/%3E%3Cpath d='M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1'/%3E%3C/svg%3E")}
+.ic-sync{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 8A8.5 8.5 0 0 0 4.6 7.5M4 4v4h4M4 16a8.5 8.5 0 0 0 15.4.5M20 20v-4h-4'/%3E%3C/svg%3E")}
+
+/* スケジュール（ガント）。--m＝月数、バーは --s（開始月）〜 --e（終了月）、小数可
+   <div class="gantt" style="--m:12"><div class="gl h">作業</div><div class="gh"><div>1</div>…</div>
+   <div class="gl ph">要件定義</div><div class="gt"><div class="bar" style="--s:1;--e:3">2〜3か月</div><div class="bar l" style="--s:3;--e:3">延長幅</div></div></div> */
+.gantt{--m:12;display:grid;grid-template-columns:240px 1fr;font-size:12.5px}
+.gantt .gh{display:grid;grid-template-columns:repeat(var(--m),1fr)}
+.gantt .gh div,.gantt .gl.h{background:var(--p);color:#fff;font-weight:600;text-align:center;padding:5px 0;font-size:12px}
+.gantt .gl{padding:6px 8px;border-bottom:1px solid var(--g2);min-height:32px;line-height:1.4}
+.gantt .gl.ph{background:var(--tint);color:var(--p);font-weight:700}
+.gantt .gt{position:relative;border-bottom:1px solid var(--g2);background:linear-gradient(to right,var(--g2) 1px,transparent 1px) 0 0/calc(100% / var(--m)) 100%}
+.gantt .bar{position:absolute;top:6px;bottom:6px;left:calc((var(--s) - 1) / var(--m) * 100%);width:calc((var(--e) - var(--s) + 1) / var(--m) * 100%);background:var(--p);color:#fff;border-radius:3px;font-size:11px;font-weight:700;display:flex;align-items:center;padding:0 6px;white-space:nowrap;overflow:hidden}
+.gantt .bar.l{background:var(--tint);color:var(--p);border:1px dashed var(--p)}
+.gantt .ms{position:absolute;top:50%;transform:translate(-50%,-50%);left:calc((var(--s) - .5) / var(--m) * 100%);color:var(--p);font-size:13px}
+
+/* ===== ディスカッションペーパー向けの部品===== */
+/* 番号なしの章扉（ディスカッションなど） */
+.nonum::before,.nonum::after{display:none}
+.nonum .st{top:300px;font-size:40px}
+/* 前回のお話と本日のご相談（左：前回の要点 ▶ 右：本日の内容） */
+.rv{display:grid;grid-template-columns:1fr 60px 1fr;height:370px;margin-top:20px}
+.rv-a{background:#F2F2F2;padding:20px 28px}
+.rv-b{background:var(--tint);border:2px solid var(--p);padding:20px 28px}
+.rv-t{font-size:20px;font-weight:700;margin-bottom:14px;color:#404040}
+.rv-b .rv-t{color:var(--p)}
+.rv-arw{display:flex;align-items:center;justify-content:center;color:var(--p);font-size:30px}
+.rv ul{margin:0;padding-left:20px}
+.rv li{font-size:18px;line-height:1.6;margin-bottom:16px}
+.rv li small{display:block;font-size:16px;color:var(--sub)}
+.rv ol{margin:0;padding:0;list-style:none;counter-reset:rvn}
+.rv ol li{position:relative;padding-left:34px;counter-increment:rvn;margin-bottom:14px}
+.rv ol li::before{content:counter(rvn);position:absolute;left:0;top:3px;width:22px;height:22px;border-radius:50%;background:var(--p);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+/* 論点の枠表（網羅を示す表）：大論点（紫）｜論点（枠）｜内容（点線）｜▶｜観点・決めること（□）
+   列幅は --cols、行の高さは --r で調整（全行同じ高さ。一番中身の多い行に合わせる）。大論点 .g は style="grid-row:2/4" のように行をまたぐ。
+   区切りの行には .end（破線）を付ける。
+   汎用の表：▶の列（.a）を外し、--cols を列の数だけ書けば普通の表として使える（羅列にも比較にも）。
+   縦の位置：区分 .g、項目 .k、1行の値は上下中央（既定）。2行以上の文章が入る列は、その列のセル全部に .vt（上揃え）を付ける */
+.iss{--r:62px;--cols:170px 200px 340px 26px 1fr;display:grid;grid-template-columns:var(--cols);grid-auto-rows:var(--r);grid-template-rows:auto;column-gap:12px;font-size:16px;line-height:1.35}
+.iss .h{font-weight:700;color:var(--sub);text-align:center;border-bottom:2px solid #232323;padding:0 0 4px;margin-bottom:4px}
+.iss .g{grid-column:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;background:var(--p);font-weight:700;font-size:17px;line-height:1.45;margin:3px 0;padding:6px}
+.iss .g small{display:block;font-size:16px;font-weight:400;line-height:1.35;margin-top:6px}
+.iss .k{border:1.5px solid var(--p);background:#F7F5FD;margin:3px 0;padding:2px 10px;display:flex;align-items:center;font-weight:700}
+.iss .d{display:flex;align-items:center;padding:2px;border-bottom:1px dotted #A6A6A6}
+.iss .a{display:flex;align-items:center;justify-content:center}
+.iss .a span{width:0;height:0;border-left:11px solid var(--p);border-top:7px solid transparent;border-bottom:7px solid transparent}
+.iss .l{display:flex;flex-direction:column;justify-content:center;padding:2px;border-bottom:1px dotted #A6A6A6}
+.iss .l div::before{content:"□ ";color:var(--p)}
+.iss .end{border-bottom:1.5px dashed #8C8C8C}
+.iss .a.end{border-bottom:none}
+.iss .vt{align-items:flex-start;justify-content:flex-start;padding-top:12px}
+.iss .c{justify-content:center;text-align:center}
+/* 図の上に置く設定項目の枠（① ② ③） */
+.st3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px}
+.st3 div{background:#F2F2F2;padding:10px 16px;font-size:16px;line-height:1.5}
+.st3 b{display:block;color:var(--p);font-size:17px}
+/* 比較の表：見出しは色なし＋太い下線、行見出しは紫の塊、セルはグレー、白い隙間で区切る。
+   方式×観点の比較、作り方による結果の違いなど「行と列で比べる」ときに使う。羅列には通常の table を使う */
+table.cmpx{border-collapse:separate;border-spacing:4px;font-size:17px}
+.cmpx th{background:none;color:var(--sub);font-weight:600;font-size:16px;text-align:center;border-bottom:2px solid var(--ink);padding:4px 8px}
+.cmpx td{background:var(--g1);border:none;padding:8px 12px;vertical-align:middle;line-height:1.5}
+.cmpx td.rh{background:#B7ABEA;color:#1F1550;font-weight:700}
+.cmpx tr.hl td{background:var(--tint);box-shadow:inset 0 2px 0 var(--p),inset 0 -2px 0 var(--p)}
+.cmpx tr.hl td:first-child{box-shadow:inset 0 2px 0 var(--p),inset 0 -2px 0 var(--p),inset 2px 0 0 var(--p)}
+.cmpx tr.hl td:last-child{box-shadow:inset 0 2px 0 var(--p),inset 0 -2px 0 var(--p),inset -2px 0 0 var(--p)}
+.cmpx tr.hl td.rh{background:#B7ABEA;color:#1F1550}
+.cmpx .tag{display:inline-block;font-size:14px;font-weight:700;color:#fff;background:var(--p);border-radius:3px;padding:0 8px;margin-left:6px;vertical-align:1px}
+/* 行の高さは style="--r:〇px" でそろえる（一番中身の多い行に合わせる。指定しなければ中身なり）。縦の位置：行見出し .rh と記号 .mk は上下中央（既定）、
+   2行以上の文章が入る列は、その列のセル全部に .tx（上揃え・左寄せ） */
+.cmpx tbody td{height:var(--r,auto)}
+.cmpx td.mk{text-align:center}
+.cmpx td.tx{vertical-align:top;text-align:left}
+/* 比較の表・白地（2026-11-18〜の基本形。戦略コンサルの比較表の型）：塗りを使わず、見出しの太い下線と行の細い罫線だけで区切る。
+   評価は記号（.ev の ●◐○）と短い文で示し、凡例を付ける。推奨案は枠で囲まず、行見出しを紫にして .rec タグを付ける（tr.rec）。
+   行の高さは --r、記号だけの列は td.mk（中央）、行見出しの補足は <small> */
+table.cmpw{border-collapse:collapse;font-size:17px}
+.cmpw th{background:none;color:var(--sub);font-weight:700;font-size:16px;text-align:left;border-bottom:2px solid var(--ink);padding:6px 12px;vertical-align:bottom;line-height:1.4}
+.cmpw td{background:none;border-bottom:1px solid var(--g2);padding:10px 12px;vertical-align:top;line-height:1.5}
+.cmpw tbody td{height:var(--r,auto)}
+.cmpw td.rh{font-weight:700;color:var(--ink)}
+.cmpw td.rh small{display:block;font-weight:400;font-size:16px;color:var(--sub);margin-top:2px}
+.cmpw td.mk,.cmpw th.mk{text-align:center}
+.cmpw td.mk{vertical-align:middle}
+.cmpw .ev{color:var(--p);font-weight:700;margin-right:6px}
+.cmpw .ev.n{color:#A6A6A6}
+.cmpw .dim{color:var(--sub)}
+.cmpw tr.rec td.rh{color:var(--p)}
+.cmpw td .rec{display:inline-block;font-size:16px;font-weight:700;color:var(--p);border:1.5px solid var(--p);border-radius:3px;padding:0 6px;margin-left:8px;vertical-align:2px;line-height:1.5}
+.cmpw tbody tr:last-child td{border-bottom:1.5px solid var(--ink)}
+.lgw{display:flex;gap:22px;font-size:16px;color:var(--sub);margin-top:8px}
+.lgw b{color:var(--p);margin-right:4px}
+
+/* 丸の矢印（.ca。▶の代わりに「左の状況 → 右の打ち手」をつなぐ。.iss .a / .dcmp .a の中に <i class="ca"></i>） */
+.ca{display:inline-flex;flex:none;width:40px;height:40px;border-radius:50%;background:var(--p);align-items:center;justify-content:center}
+.ca::before{content:"";width:9px;height:9px;border-top:2.5px solid #fff;border-right:2.5px solid #fff;transform:rotate(45deg);margin-left:-4px}
+
+/* イシューツリー（.itree。コアイシュー → イシュー → 原因 → 事実。入れ子の .n に箱 .b と子の列 .ch を置くと線が付く）
+   段の幅は --wc --wi --wr、段の間は --gap。見出し .it-h の子にも同じ .c .i .r .f を付けると列がそろう。段数は自由で、最後の段は .f（残りの幅） */
+.itree{--wc:180px;--wi:220px;--wr:200px;--gap:44px;--vg:8px;--ln:#8C8C8C;font-size:16.5px;line-height:1.4}
+.itree .it-h{display:flex;gap:var(--gap);font-weight:700;color:var(--sub);text-align:center;margin-bottom:14px}
+.itree .it-h>div{border-bottom:2px solid var(--ink);padding-bottom:5px;display:flex;flex-direction:column;justify-content:flex-end}
+.itree .it-h .ax{font-weight:400;font-size:16px;line-height:1.3}
+.itree .c{width:var(--wc)} .itree .i{width:var(--wi)} .itree .r{width:var(--wr)} .itree .f{flex:1;min-width:0}
+.itree .n{display:flex;align-items:center;position:relative}
+.itree .b{flex:none;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;padding:6px 10px;min-height:50px;border-radius:2px;color:var(--p)}
+.itree .b.c{background:var(--p);color:#fff;font-size:18px;min-height:120px}
+.itree .b.i{background:color-mix(in srgb,var(--p) 32%,#fff)}
+.itree .b.r{background:var(--tint)}
+.itree .b.f{flex:1;min-width:0;justify-content:flex-start;text-align:left;font-weight:400;color:var(--ink);background:#fff;border:1px solid var(--g2);min-height:36px;padding:4px 12px}
+.itree .ch{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--vg);margin-left:var(--gap);position:relative}
+.itree .ch::before{content:"";position:absolute;top:50%;left:calc(var(--gap) * -1);width:calc(var(--gap) / 2);border-top:1.5px solid var(--ln)}
+.itree .ch>.n::before{content:"";position:absolute;top:50%;left:calc(var(--gap) / -2);width:calc(var(--gap) / 2);border-top:1.5px solid var(--ln)}
+.itree .ch>.n::after{content:"";position:absolute;top:calc(var(--vg) / -2);bottom:calc(var(--vg) / -2);left:calc(var(--gap) / -2);border-left:1.5px solid var(--ln)}
+.itree .ch>.n:first-child::after{top:50%}
+.itree .ch>.n:last-child::after{bottom:50%}
+.itree .ch>.n:only-child::after{display:none}
+
+/* 要素分解の表（.dcmp。対象 .n → 要素 .m（→ 小項目 .m）に分け、要素ごとに 課題 .d ● 施策 .o を対応させる）
+   結合は style の grid-row / grid-column。列は --cols、行の高さは --r。見出し .h、▶の列の見出しは .h.x */
+.dcmp{--cols:140px 110px 90px 1fr 56px 1fr;--r:78px;display:grid;grid-template-columns:var(--cols);grid-auto-rows:var(--r);grid-template-rows:auto;column-gap:8px;row-gap:6px;font-size:17px;line-height:1.45}
+.dcmp .h{font-weight:700;color:var(--sub);border-bottom:2px solid var(--ink);padding:0 4px 4px;align-self:end}
+.dcmp .h.x{border:none}
+.dcmp .n{background:var(--p);color:#fff;font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px}
+.dcmp .m{background:color-mix(in srgb,var(--p) 18%,#fff);color:var(--p);font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px}
+.dcmp .d{display:flex;align-items:center;padding:4px 6px;border-bottom:1px dotted #A6A6A6}
+.dcmp .d b,.dcmp .o b{color:var(--p)}
+.dcmp .a{display:flex;align-items:center;justify-content:center}
+.dcmp .o{display:flex;align-items:center;padding:4px 14px;border-bottom:1px dotted #A6A6A6}
+
+/* 位置指定の構成図（.fig。分岐や往復のある流れ用。.zone と .node を style の left/top/width/height で置き、矢印は svg.wire の path で引く）
+   svg は viewBox なしで書くと座標が px（本文の左上が原点）になる。今回の範囲などの強調は .on（紫）にし、凡例を付ける */
+.fig{position:relative;height:100%}
+.fig>.zone,.fig>.node{position:absolute}
+.fig .node{justify-content:center;font-size:16px}
+.fig .node small{font-size:16px}
+.fig .node img{height:38px;max-width:100%;object-fit:contain}
+.fig>svg.wire{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.wire path{fill:none;stroke:#8C8C8C;stroke-width:2}
+.wire path.on{stroke:var(--p);stroke-width:3}
+.wire text{font-size:15px;font-weight:700;fill:var(--sub)}
+.wire text.on{fill:var(--p)}
+.fig>.lgw{position:absolute;right:0;bottom:0;margin:0}
+
+/* ストーリーボード段階の仮の中身（図の形と軸を一言で書く点線の枠。完成版には残さない）: <div class="sb-ph">流れ図：A → B → C</div> */
+.sb-ph{height:100%;border:1.5px dashed #C9C5D6;border-radius:8px;padding:20px 26px;color:#595959;font-size:18.5px;line-height:1.6;white-space:pre-line;background:#FCFCFE}
