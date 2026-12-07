@@ -316,6 +316,25 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await writeFile(createdPath, generatedHtml.replace(/(data-sc-number[^>]*>)45</, (_, prefix) => prefix + '72<'));
   await page.reload();
   await assertFraction(72);
+  await page.getByRole('button', { name: '資料を書き出す' }).click();
+  const nativeDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PowerPoint (.pptx)', exact: true }).click();
+  const pptxFile = await (await nativeDownload).path();
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await readFile(pptxFile));
+  const tableXml = await zip.file('ppt/slides/slide3.xml').async('string');
+  assert.match(tableXml, /<a:tbl>/);
+  assert.match(tableXml, /<a:t>条件A<\/a:t>/);
+  const chartXml = await zip.file('ppt/slides/slide4.xml').async('string');
+  assert.match(chartXml, /<mc:Choice[^>]*Requires="c"[^>]*>[\s\S]*?<c:chart /);
+  assert.match(chartXml, /<mc:Fallback>[\s\S]*?<p:pic>/);
+  const books = zip.file(/^ppt\/embeddings\/.*\.xlsx$/);
+  const sheets = await Promise.all(books.map(async file => {
+    const book = await JSZip.loadAsync(await file.async('uint8array'));
+    return book.file('xl/worksheets/sheet1.xml').async('string');
+  }));
+  assert.ok(sheets.some(sheet => sheet.includes('<v>0.72</v>')));
+  assert.ok(sheets.some(sheet => sheet.includes('<v>0.325</v>') && /<c r="B2"><v><\/v>/.test(sheet)));
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#back').click();
   await settingsButton.waitFor();

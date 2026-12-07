@@ -316,7 +316,31 @@ export async function exportOriginalPowerPoint({ file, originals }, slides) {
 }
 
 export function repackGeneratedPowerPoint(data) {
-  return packageBytes(PptxPackage.fromBytes(data));
+  const pkg = PptxPackage.fromBytes(data);
+  const markupNs = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+  const chartNs = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+  for (const path of pkg.list().filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path))) {
+    const source = pkg.text(path);
+    if (!source.includes('Slide Craft chart preview')) continue;
+    const part = xml(source);
+    for (const chart of [...part.getElementsByTagNameNS(chartNs, 'chart')]) {
+      const frame = chart.parentElement.parentElement.parentElement;
+      const picture = frame.previousElementSibling;
+      if (frame.localName !== 'graphicFrame' || picture?.localName !== 'pic' ||
+          picture.getElementsByTagNameNS(presentationNs, 'cNvPr')[0]?.getAttribute('name') !== 'Slide Craft chart preview') continue;
+      const alternate = part.createElementNS(markupNs, 'mc:AlternateContent');
+      const choice = part.createElementNS(markupNs, 'mc:Choice');
+      choice.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:c', chartNs);
+      choice.setAttribute('Requires', 'c');
+      const fallback = part.createElementNS(markupNs, 'mc:Fallback');
+      frame.before(alternate);
+      alternate.append(choice, fallback);
+      choice.append(frame);
+      fallback.append(picture);
+    }
+    pkg.setText(path, new XMLSerializer().serializeToString(part));
+  }
+  return packageBytes(pkg);
 }
 
 function packageBytes(pkg) {

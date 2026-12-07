@@ -1,6 +1,7 @@
 import { toCanvas } from 'html-to-image';
 import { PDFDocument } from 'pdf-lib';
 import PptxGenJS from 'pptxgenjs';
+import { percentage } from './chart-values.js';
 import { previewFrame } from './document.js';
 
 const width = 1280;
@@ -79,6 +80,110 @@ function simpleShapes(slide, view, textElements) {
   return shapes;
 }
 
+// Previewers that cannot draw a native Office chart use the same labels and data in a picture.
+function chartPreview(labels, values, position, accent) {
+  const canvas = document.createElement('canvas');
+  const w = Math.max(1, Math.round(position.w * dpi));
+  const h = Math.max(1, Math.round(position.h * dpi));
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  const context = canvas.getContext('2d');
+  context.scale(2, 2);
+  const rowHeight = h / labels.length;
+  const size = Math.max(10, Math.min(27, rowHeight * .38, w * .055));
+  context.font = '600 ' + size + 'px system-ui, sans-serif';
+  context.textBaseline = 'middle';
+  const left = Math.min(w * .33, Math.max(size * 2, ...labels.map(label => context.measureText(label).width)) + size * .6);
+  const right = w - Math.min(w * .28, size * 3.8);
+  const barWidth = Math.max(1, right - left);
+  labels.forEach((label, i) => {
+    const y = (i + .5) * rowHeight;
+    context.fillStyle = '#282338';
+    context.fillText(label, 0, y, Math.max(1, left - size * .4));
+    const value = values[i];
+    const thickness = Math.min(rowHeight * .55, size * 1.1);
+    context.fillStyle = '#eeedf1';
+    context.fillRect(left, y - thickness / 2, barWidth, thickness);
+    context.fillStyle = accent;
+    if (value != null) context.fillRect(left, y - thickness / 2, barWidth * value / 100, thickness);
+    context.fillText(value == null ? '未集計' : value + '%', right + size * .25, y, Math.max(1, w - right - size * .25));
+  });
+  return canvas.toDataURL('image/png');
+}
+
+function nativeObjects(slide, view) {
+  const origin = slide.getBoundingClientRect();
+  const objects = [];
+  for (const table of slide.querySelectorAll('table.mock-table, table.sc-table')) {
+    const rows = [...table.rows];
+    if (!rows.length || !rows[0].cells.length || rows.some(row => row.cells.length !== rows[0].cells.length ||
+        [...row.cells].some(cell => cell.colSpan !== 1 || cell.rowSpan !== 1 || cell.querySelector('img,svg,table')))) continue;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows.at(-1).getBoundingClientRect();
+    const position = coordinates(new DOMRect(first.x, first.y, first.width, last.bottom - first.top), origin);
+    if (!position) continue;
+    const values = rows.map(row => [...row.cells].map(cell => {
+      const css = view.getComputedStyle(cell);
+      return { text: cell.innerText.trim(), options: {
+        color: solidColor(css.color) || '312C40', bold: Number(css.fontWeight) >= 600,
+        fontFace: css.fontFamily.split(',')[0].replace(/["']/g, ''),
+        fontSize: parseFloat(css.fontSize) * 72 / dpi,
+        fill: solidColor(css.backgroundColor) ? { color: solidColor(css.backgroundColor) } : undefined,
+        margin: ['Top', 'Right', 'Bottom', 'Left'].map(edge => parseFloat(css['padding' + edge]) / dpi),
+        align: ['right', 'center'].includes(css.textAlign) ? css.textAlign : 'left',
+      } };
+    }));
+    objects.push({ kind: 'table', values, options: { ...position, autoPage: false,
+      colW: [...rows[0].cells].map(cell => cell.getBoundingClientRect().width / dpi),
+      rowH: rows.map(row => row.getBoundingClientRect().height / dpi),
+      border: [{ type: 'none' }, { type: 'none' }, { type: 'solid', pt: .5, color: 'CCCCCC' }, { type: 'none' }],
+    } });
+    // The caption stays at its original location.
+    table.style.visibility = 'hidden';
+    if (table.caption) table.caption.style.visibility = 'visible';
+    // Collapsed cell borders can still paint in the rasterized background.
+    for (const row of rows) for (const cell of row.cells) cell.style.borderColor = 'transparent';
+  }
+  for (const figure of slide.querySelectorAll('figure')) {
+    const band = figure.querySelector('.mock-time-bar');
+    const rows = [...figure.querySelectorAll('.sc-bar-row, .mock-bars label:has(meter), .mock-pending-row, :scope > label:has(meter)')];
+    if (!rows.length && !band) continue;
+    const chartArea = band ? figure.querySelector('.mock-time-legend') ?? band : rows[0];
+    const first = chartArea.getBoundingClientRect();
+    const last = figure.getBoundingClientRect();
+    const position = coordinates(new DOMRect(last.x, first.y, last.width, last.bottom - first.y), origin);
+    if (!position) continue;
+    const labels = [];
+    const values = [];
+    for (const row of band ? [figure] : rows) {
+      const legacyLabel = row.querySelector('.mock-time-segment span') ??
+        (row.matches('.mock-pending-row') ? row.firstElementChild : null);
+      const label = row.querySelector('[data-sc-label]')?.textContent ?? legacyLabel?.textContent ??
+        row.firstChild?.textContent;
+      labels.push(label?.trim() || '割合');
+      const text = row.querySelector('[data-sc-number],.mock-time-segment strong')?.textContent ??
+        row.querySelector('meter')?.getAttribute('value') ?? '—';
+      values.push(percentage(text));
+    }
+    if (values.includes(undefined)) continue;
+    const name = figure.querySelector('figcaption')?.textContent.trim() || '割合';
+    const ink = view.getComputedStyle(figure).getPropertyValue('--sc-accent').trim();
+    const accent = /^#[\da-f]{6}$/i.test(ink) ? ink : '#5636AD';
+    objects.push({ kind: 'chart', preview: chartPreview(labels, values, position, accent), position, data: [{ name, labels,
+      // Preserve zero separately from a blank Excel cell in PptxGenJS.
+      values: values.map(value => value === null ? null : String(value / 100)) }],
+      options: { ...position, barDir: 'bar', barGrouping: 'clustered', showLegend: false,
+        catAxisOrientation: 'maxMin', catAxisLabelFontSize: 14, valAxisMinVal: 0, valAxisMaxVal: 1,
+        valAxisMajorUnit: .25, valAxisLabelFormatCode: '0%', showValue: true, dataLabelFormatCode: '0.##%',
+        dataLabelPosition: 'outEnd', dataLabelFormatColor: '332A46', showCatName: false,
+        chartColors: [accent.slice(1)],
+        showTitle: false,
+      } });
+    for (const child of figure.children) if (child.tagName !== 'FIGCAPTION') child.style.visibility = 'hidden';
+  }
+  return objects;
+}
+
 async function capture(frame, document, index, editable) {
   const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
   frame.srcdoc = previewFrame(document, index, { editing: false });
@@ -86,6 +191,7 @@ async function capture(frame, document, index, editable) {
   const doc = frame.contentDocument;
   const slide = doc.querySelector('section.slide');
   await Promise.all([doc.fonts.ready, ...[...slide.querySelectorAll('img')].map(img => img.decode().catch(() => {}))]);
+  const objects = editable ? nativeObjects(slide, frame.contentWindow) : [];
   const texts = editable ? editableText(slide, frame.contentWindow) : [];
   const shapes = editable ? simpleShapes(slide, frame.contentWindow, new Set(texts.map(text => text.element))) : [];
   const canvas = await toCanvas(slide, {
@@ -93,7 +199,7 @@ async function capture(frame, document, index, editable) {
   });
   const data = canvas.toDataURL('image/jpeg', .94);
   canvas.width = canvas.height = 0;
-  return { data, shapes, texts };
+  return { data, shapes, texts, objects };
 }
 
 export async function exportSlides(document, slideCount, format, reportProgress) {
@@ -120,9 +226,16 @@ export async function exportSlides(document, slideCount, format, reportProgress)
     pptx.layout = 'SLIDE-CRAFT';
     for (let index = 0; index < slideCount; index++) {
       reportProgress(index + 1, slideCount);
-      const { data, shapes, texts } = await capture(frame, document, index, true);
+      const { data, shapes, texts, objects } = await capture(frame, document, index, true);
       const slide = pptx.addSlide();
       slide.addImage({ data, x: 0, y: 0, w: width / dpi, h: height / dpi });
+      for (const object of objects) {
+        if (object.kind === 'table') slide.addTable(object.values, object.options);
+        else {
+          slide.addImage({ data: object.preview, ...object.position, objectName: 'Slide Craft chart preview' });
+          slide.addChart(pptx.ChartType.bar, object.data, object.options);
+        }
+      }
       for (const shape of shapes) slide.addShape(pptx.ShapeType.rect, shape);
       for (const { value, options } of texts) slide.addText(value, options);
     }
