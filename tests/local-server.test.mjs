@@ -76,7 +76,9 @@ test('outlines and named templates survive restarting the local server', async t
   }
   const created = await app.send('/api/templates', 'POST', template);
   assert.equal(created.status, 201);
-  const { id, name, description, revision } = await created.json();
+  const { id, name, description, revision, path: templateFile } = await created.json();
+  assert.match(templateFile, /\.html$/);
+  assert.equal(await readFile(templateFile, 'utf8'), template.html);
   assert.equal(name, '研究室');
   assert.equal(description, '進捗共有');
   const templatePath = '/api/templates/' + id;
@@ -87,6 +89,10 @@ test('outlines and named templates survive restarting the local server', async t
   const source = await app.get(templatePath + '/html');
   assert.equal(source.headers.get('content-type'), 'text/plain; charset=utf-8');
   assert.equal(await source.text(), template.html);
+  const external = template.html.replace('研究', 'CLIで変更');
+  await writeFile(templateFile, external);
+  assert.equal((await app.send(templatePath, 'PUT', { ...template, revision })).status, 409);
+  assert.equal(await (await app.get(templatePath + '/html')).text(), external);
   assert.equal((await app.send(outlinePath, 'DELETE')).status, 200);
   assert.equal((await app.send(templatePath, 'DELETE')).status, 200);
 
@@ -243,4 +249,21 @@ test('an invalid outline does not hide other drafts or overwrite unrecoverable d
     await writeFile(file, JSON.stringify(outline));
     assert.equal((await app.get(route + '/' + id)).status, 200);
   }
+});
+
+
+test('previously registered templates can still be opened and edited', async t => {
+  const app = await harness(t);
+  const id = randomUUID();
+  const route = '/api/templates/' + id;
+  const html = '<section class="slide">以前のテンプレート</section>';
+  const record = { name: '以前の設定', description: '以前の説明', html };
+  await writeFile(join(app.directory, 'workspace', 'templates', id + '.json'), JSON.stringify(record));
+  const previous = await (await app.get(route)).json();
+  assert.equal(previous.html, html);
+  const updated = await app.send(route, 'PUT', { ...record, description: '今の説明', revision: previous.revision });
+  assert.equal(updated.status, 200);
+  const saved = await updated.json();
+  assert.equal(saved.description, '今の説明');
+  assert.equal(await readFile(saved.path, 'utf8'), html);
 });

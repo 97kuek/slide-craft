@@ -160,14 +160,46 @@ export function openLocalWorkspace(directory) {
     });
   }
 
+  function template(id) {
+    const metadata = readRecord(templates, id);
+    if (!metadata?.sourceFile) return metadata;
+    const path = join(templates, id + '.html');
+    const html = read(path);
+    if (html === null) throw new WorkspaceError(422, 'テンプレートのHTMLが見つかりません。 ' + path);
+    return { ...metadata, html, path, revision: digest(metadata.revision + '\0' + html) };
+  }
+
   function saveTemplate(id, body) {
     validateDeck(body);
     if (!bounded(body.name, 80) || !body.name.trim() || !bounded(body.description, 180) || !body.description.trim()) {
       throw invalid('テンプレート名と説明を入力してください。');
     }
-    return saveRecord(templates, id, body.revision, {
-      name: body.name.trim(), description: body.description.trim(), html: body.html,
-    });
+    const previous = template(id);
+    if (previous ? previous.revision !== body.revision : body.revision !== 0) throw conflict();
+    const name = body.name.trim();
+    const description = body.description.trim();
+    const path = join(templates, id + '.html');
+    const changed = !previous?.sourceFile || previous.html !== body.html;
+    if (changed) writeAtomic(path, body.html);
+    try {
+      if (!previous?.sourceFile || name !== previous.name || description !== previous.description) {
+        writeAtomic(jsonPath(templates, id), JSON.stringify({ name, description, sourceFile: true }, null, 2) + '\n');
+      }
+    } catch (error) {
+      if (changed && read(path) === body.html) {
+        if (previous?.sourceFile) writeAtomic(path, previous.html);
+        else unlinkSync(path);
+      }
+      throw error;
+    }
+    return template(id);
+  }
+
+  function deleteTemplate(id) {
+    const metadata = readRecord(templates, id);
+    if (!metadata) throw missing();
+    remove(templates, id + '.json');
+    if (metadata.sourceFile && read(join(templates, id + '.html')) !== null) remove(templates, id + '.html');
   }
 
   return {
@@ -179,7 +211,6 @@ export function openLocalWorkspace(directory) {
     outline: id => readRecord(outlines, id), saveOutline,
     deleteOutline: id => remove(outlines, id + '.json'),
     listTemplates: () => listRecords(templates).map(({ id, name, description }) => ({ id, name, description })),
-    template: id => readRecord(templates, id), saveTemplate,
-    deleteTemplate: id => remove(templates, id + '.json'),
+    template, saveTemplate, deleteTemplate,
   };
 }
