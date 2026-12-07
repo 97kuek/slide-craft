@@ -11,6 +11,7 @@ let drafts = [];
 let sourceFolders;
 const draftDate = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 let deck = null;
+let templateBoard = null;
 let openRequest = 0;
 let noticeTimer;
 
@@ -57,7 +58,7 @@ async function api(path, method = 'GET', body, { keepalive = false } = {}) {
 }
 
 function show(id) {
-  for (const view of ['workspace', 'editor']) $(view).hidden = view !== id;
+  for (const view of ['workspace', 'editor', 'template-settings']) $(view).hidden = view !== id;
 }
 
 function confirmLeaving() {
@@ -201,6 +202,7 @@ function loadDeck(html, name, values = {}) {
     resources: createResources(templates),
     sourcePptx: values.file ? { file: values.file, originals: parsed.slides.map(slide => slide.outerHTML) } : values.sourcePptx ?? null,
   };
+  setBoardContext(null);
   $('deck-name').textContent = name;
   show('editor');
   board.open(values.selection);
@@ -208,7 +210,37 @@ function loadDeck(html, name, values = {}) {
   showSaveState();
 }
 
-const board = createBoard({ getDeck: () => deck, beforeChange: flushEdits, onChange: changed, replaySaved: replayDeck, inform, saveShortcut });
+const activeBoard = () => templateBoard ?? deck;
+const board = createBoard({
+  getDeck: activeBoard,
+  beforeChange: () => { if (!templateBoard) flushEdits(); },
+  onChange: options => templateBoard ? templateLibrary.syncDraft() : changed(options),
+  replaySaved: replayDeck, inform, saveShortcut,
+});
+
+function setBoardContext(template) {
+  templateBoard = template;
+  const author = Boolean(template);
+  $('messages').hidden = author;
+  $('template-inspector').hidden = $('template-code-drawer').hidden = !author;
+  $('editor-panel-title').textContent = author ? 'テンプレート設定' : 'メッセージライン';
+  $('export').hidden = author;
+  $('stage').inert = false;
+  $('reload-deck').hidden = true;
+  const labels = [
+    ['back', author ? 'テンプレート設定へ戻る' : '‹ マイ資料', author ? 'テンプレート設定へ戻る' : 'マイ資料へ戻る'],
+    ['save', author ? 'テンプレートを保存' : 'マイ資料に保存'],
+    ['reload-deck', author ? 'CLIの変更を読み込む' : '元のPowerPointを保持して開き直す'],
+    ['open-panel', author ? 'テンプレート設定を開く' : 'メッセージラインを開く'],
+    ['close-panel', author ? 'テンプレート設定を閉じる' : 'メッセージラインを閉じる'],
+  ];
+  for (const [id, label, title = label] of labels) {
+    $(id).setAttribute('aria-label', label);
+    $(id).title = id === 'save' ? title + '（⌘S / Ctrl+S）' : title;
+  }
+  $('save').disabled = false;
+  $('cli-deck').disabled = false;
+}
 
 function showSaveState() {
   if (!deck) return;
@@ -307,7 +339,7 @@ async function replayDeck(direction) {
 }
 
 function saveShortcut(event) {
-  if (!deck || event.defaultPrevented || event.isComposing || (!event.metaKey && !event.ctrlKey) ||
+  if (!activeBoard() || event.defaultPrevented || event.isComposing || (!event.metaKey && !event.ctrlKey) ||
       event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return false;
   event.preventDefault();
   if (!event.repeat) $('save').click();
@@ -320,15 +352,15 @@ const slideViewStatus = $('slide-view-status');
 let slideViewRequest = 0;
 
 async function openSlideView() {
-  const active = deck;
-  if (!active || slideView.open) return;
+  const active = activeBoard();
+  if (!active || active.blocked || slideView.open) return;
   const request = ++slideViewRequest;
   slideViewFrame.hidden = true;
   slideViewStatus.textContent = 'スライドを読み込んでいます…';
   slideView.showModal();
   try {
     const prepared = await active.resources.bundle(active.document, active.source, { temporary: true, preview: true });
-    if (!slideView.open || request !== slideViewRequest || deck !== active) return;
+    if (!slideView.open || request !== slideViewRequest || active !== activeBoard()) return;
     slideViewFrame.srcdoc = presentationFrame(prepared);
     slideViewFrame.hidden = false;
     slideViewStatus.textContent = '';
@@ -438,10 +470,13 @@ $('draft-search').addEventListener('keydown', event => {
   const matches = $('drafts').querySelectorAll('[data-open-draft]');
   if (matches.length === 1) matches[0].click();
 });
-$('back').addEventListener('click', () => report(goHome));
+$('back').addEventListener('click', () => {
+  if (templateBoard) templateLibrary.returnToList();
+  else report(goHome);
+});
 async function openFile(file) {
   if (!file || !/\.(?:html?|pptx|pdf)$/i.test(file.name) || !confirmLeaving()) return;
-  templateLibrary.close();
+  if (!templateLibrary.close()) return;
   return openLatest(async () => {
     if (/\.pptx$/i.test(file.name)) {
       inform('PowerPointを読み込んでいます…');
@@ -488,7 +523,10 @@ $('asset-folder').addEventListener('change', event => {
   changed();
   board.refreshPreviews();
 });
-$('save').addEventListener('click', () => report(() => saveDraft(deck, true)));
+$('save').addEventListener('click', () => {
+  if (templateBoard) templateLibrary.submit();
+  else report(() => saveDraft(deck, true));
+});
 $('export').addEventListener('click', () => {
   $('export-status').textContent = '';
   $('export-dialog').showModal();
@@ -499,7 +537,27 @@ for (const button of $('export-dialog').querySelectorAll('[data-export-format]')
   button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
 const templateLibrary = setupTemplates({
-  api, openDeck: loadDeck, openCliGuide, onOpen: () => { openRequest++; },
+  api, board, openDeck: loadDeck, openCliGuide,
+  showTemplates(visible) {
+    openRequest++;
+    setBoardContext(null);
+    show(visible ? 'template-settings' : 'workspace');
+  },
+  showAuthor(draft, selection) {
+    const scroll = templateBoard ? $('stage').scrollTop : 0;
+    setBoardContext(draft);
+    show('editor');
+    board.open(selection);
+    $('stage').scrollTop = scroll;
+  },
+  updateAuthor({ name, status, busy, canReload }) {
+    $('deck-name').textContent = name;
+    $('deck-state').textContent = status;
+    $('save').disabled = $('cli-deck').disabled = busy;
+    $('reload-deck').hidden = !canReload;
+    $('reload-deck').disabled = busy;
+    board.syncUndo();
+  },
   onTemplates(items) {
     templates = items;
     $('open-outline').disabled = !templates.length;
@@ -551,7 +609,10 @@ function openOutlineDeck(html, name, source) {
 const outline = setupOutline({
   api, getTemplates: () => templates, openDeck: openOutlineDeck, dateFormat: draftDate, inform, openCliGuide, onOpen: () => { openRequest++; },
 });
-$('cli-deck').addEventListener('click', () => { if (deck) openCliGuide(deck.path, deck.projectRoot); });
+$('cli-deck').addEventListener('click', () => {
+  if (templateBoard) templateLibrary.editWithCli();
+  else if (deck) openCliGuide(deck.path, deck.projectRoot);
+});
 $('close-cli-guide').addEventListener('click', () => cliGuide.close());
 async function copyCliText(button, text) {
   const version = cliGuideVersion;
@@ -572,6 +633,7 @@ async function copyCliText(button, text) {
 copyCliCommand.addEventListener('click', () => copyCliText(copyCliCommand, $('cli-command').textContent));
 copyCliPath.addEventListener('click', () => { if (cliPath) copyCliText(copyCliPath, cliPath); });
 $('reload-deck').addEventListener('click', () => report(async () => {
+  if (templateBoard) return templateLibrary.reloadFromCli();
   const active = deck;
   if (!active?.id || !active.sourcePptx) return;
   if (active.saving) await active.saving;

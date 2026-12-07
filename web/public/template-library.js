@@ -1,36 +1,12 @@
 import { icon } from './board.js';
-import { openDocument, previewFrame, rememberPageLayout, repeatableSlide, serialize } from './document.js';
+import { openDocument, prepareTemplateSlides, serialize } from './document.js';
 import { createResources, dataUrl } from './resources.js';
-import { insertTemplatePart } from './template-components.js';
+import { insertTemplatePart, starterTemplate } from './template-components.js';
 import { readTemplateTheme, setTemplateTheme } from './template-theme.js';
 
 const $ = id => document.getElementById(id);
 const path = '/api/templates';
 const limit = 12 * 1024 * 1024;
-const starterHtml = `<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <title>新しい資料</title>
-  <style>
-    body { margin: 0; }
-    .slide { box-sizing: border-box; width: 1280px; height: 720px; padding: 64px; background: #fff; color: #211d33; font: 20px system-ui, sans-serif; }
-    .ttl, .big, .st { font-size: 42px; font-weight: bold; }
-    .lead { margin-top: 16px; font-size: 24px; }
-    .body { margin-top: 32px; }
-  </style>
-</head>
-<body>
-  <main class="deck">
-    <section class="slide">
-      <div class="ttl"></div>
-      <div class="lead"></div>
-      <div class="body"><div class="sb-ph"></div></div>
-    </section>
-  </main>
-</body>
-</html>
-`;
 
 async function textFrom(url) {
   const response = await fetch(url);
@@ -38,77 +14,58 @@ async function textFrom(url) {
   return response.text();
 }
 
-export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuide }) {
-  const dialog = $('template-settings');
+export function setupTemplates({ api, onTemplates, openDeck, showTemplates, openCliGuide, showAuthor, updateAuthor, board }) {
+  const screen = $('template-settings');
+  const heading = $('template-settings-title');
   const close = $('close-template-settings');
   const form = $('template-form');
+  const registration = $('template-register');
+  const inspector = $('template-inspector');
   const library = $('template-library');
   const status = $('template-status');
+  const editStatus = $('template-edit-status');
   const assetPicker = $('template-assets');
   const assetName = $('template-assets-name');
   const code = $('template-html');
-  const editor = $('template-editor');
-  const preview = $('template-preview');
-  const previewStatus = $('template-preview-status');
-  const previewViewport = $('template-preview-viewport');
-  const previousPage = $('template-prev');
-  const nextPage = $('template-next');
+  const drawer = $('template-code-drawer');
   const part = $('template-part');
   const imagePicker = $('template-image');
   const addPart = $('add-template-part');
-  const cli = $('template-cli');
-  const cliRefresh = $('template-cli-refresh');
   const themeFields = [...form.querySelectorAll('[data-template-theme]')];
   const fields = [$('template-name'), $('template-description'), code];
   const controls = [...form.querySelectorAll('button'), close, $('new-template'), $('template-file'),
-    assetPicker, part, imagePicker, ...themeFields];
+    $('register-template'), assetPicker, imagePicker];
   const read = () => Object.fromEntries(fields.map(field => [field.id.slice('template-'.length), field.value]));
   let builtIn = [];
   let current = null;
   let baseline = null;
   let busy = false;
-  let stage;
+  let stage = 'list';
   let sourceName = '';
   let sourceFiles = [];
-  let activePage = 0;
-  let slideCount = 0;
-  let previewRequest = 0;
-  let previewTimer;
-
-  new ResizeObserver(([{ contentRect }]) => {
-    previewViewport.style.setProperty('--template-scale', (contentRect.width / 1280).toString());
-  }).observe(previewViewport);
-
-  function setPageControls() {
-    previousPage.disabled = busy || activePage === 0;
-    nextPage.disabled = busy || activePage >= slideCount - 1;
-    $('template-page-count').value = slideCount ? (activePage + 1) + ' / ' + slideCount : '';
-    addPart.disabled = part.disabled = busy || !slideCount;
-    for (const field of themeFields) field.disabled = busy || !slideCount;
-  }
-
-  function setStage(next) {
-    stage = next;
-    const author = stage === 'author';
-    editor.hidden = !author;
-    code.disabled = !author;
-    dialog.toggleAttribute('data-template-author', author);
-    $('template-asset-controls').hidden = stage === 'details';
-    cli.hidden = !author;
-    cliRefresh.hidden = !author || !current?.sourceFile;
-    $('save-template-label').textContent = stage === 'details' ? 'プレビューを開く' : 'テンプレートを保存';
-    if (author) schedulePreview();
-    else {
-      clearTimeout(previewTimer);
-      previewRequest++;
-      preview.removeAttribute('srcdoc');
-    }
-  }
+  let draft = null;
+  let htmlTimer;
+  let pendingHtml = false;
 
   function isDirty() {
-    if (form.hidden || !baseline) return false;
+    if (stage === 'list' || !baseline) return false;
     const values = read();
     return sourceFiles.length > 0 || Object.keys(baseline).some(key => values[key] !== baseline[key]);
+  }
+
+  function refreshState() {
+    if (!draft) return;
+    const blocked = busy || pendingHtml;
+    draft.blocked = blocked;
+    $('stage').inert = blocked;
+    addPart.disabled = part.disabled = blocked || !draft.slides.length;
+    for (const field of themeFields) field.disabled = blocked || !draft.slides.length;
+    updateAuthor({
+      name: fields[0].value.trim() || 'テンプレートを作成',
+      status: busy ? '保存中…' : isDirty() ? '未保存の変更' : current ? '保存済み' : '',
+      busy,
+      canReload: Boolean(current?.sourceFile),
+    });
   }
 
   function canLeave() {
@@ -120,39 +77,82 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
     busy = true;
     controls.forEach(control => { control.disabled = true; });
     fields.forEach(field => { field.readOnly = true; });
-    status.textContent = '';
+    const message = stage === 'author' ? editStatus : status;
+    message.textContent = '';
+    refreshState();
     try { await action(); }
-    catch (error) { status.textContent = error.message; }
+    catch (error) { message.textContent = error.message; }
     finally {
       busy = false;
       controls.forEach(control => { control.disabled = false; });
       fields.forEach(field => { field.readOnly = false; });
-      setPageControls();
+      refreshState();
     }
   }
 
-  function edit(record, importedName = '') {
+  function setStage(next) {
+    stage = next;
+    const author = stage === 'author';
+    const registering = stage === 'register';
+    registration.hidden = !registering;
+    library.hidden = registering;
+    form.hidden = !author && !registering;
+    $('template-theme').hidden = !author;
+    $('template-insert-panel').hidden = !author;
+    heading.textContent = registering ? 'テンプレートHTMLを登録' : 'テンプレート設定';
+    close.title = registering ? 'テンプレート設定へ戻る' : 'マイ資料へ戻る';
+    close.setAttribute('aria-label', close.title);
+    if (author) inspector.append(form);
+    else {
+      registration.prepend(form);
+      drawer.open = false;
+    }
+  }
+
+  function openDraft(parsed, selection) {
+    const assets = templateResources();
+    draft = { ...parsed, ...assets, change: 0, author: true };
+    pendingHtml = false;
+    const values = readTemplateTheme(draft.document);
+    for (const field of themeFields) {
+      const value = values[field.dataset.templateTheme];
+      if (field.type === 'radio') field.checked = field.value === value;
+      else field.value = value;
+      if (field.type === 'range') updateRange(field);
+    }
+    showAuthor(draft, selection);
+    refreshState();
+  }
+
+  function edit(record, importedName = '', selection = 0) {
+    const parsed = importedName ? null : openDocument(record.html);
+    clearTimeout(htmlTimer);
     current = record.id ? record : null;
     sourceName = importedName;
-    activePage = slideCount = 0;
-    previewStatus.textContent = '';
     sourceFiles = [];
     assetName.textContent = '';
-    form.hidden = false;
-    library.hidden = true;
-    $('template-form-title').textContent = current ? 'テンプレートを編集' : 'テンプレートを作成';
+    editStatus.textContent = '';
     $('delete-template').hidden = !current;
     fields.forEach(field => { field.value = record[field.id.slice('template-'.length)] ?? ''; });
+    setStage(importedName ? 'register' : 'author');
     baseline = importedName ? { name: '', description: '', html: '' } : read();
-    setStage(current ? 'author' : importedName ? 'register' : 'details');
-    fields[0].focus();
+    if (parsed) openDraft(parsed, selection);
+    fields[0].focus({ preventScroll: true });
   }
 
   function showList() {
+    clearTimeout(htmlTimer);
+    draft = null;
+    pendingHtml = false;
     setStage('list');
-    form.hidden = true;
-    library.hidden = false;
     status.textContent = '';
+  }
+
+  function returnToList() {
+    if (!canLeave()) return;
+    showList();
+    showTemplates(true);
+    $('new-template').focus();
   }
 
   function render(items) {
@@ -185,14 +185,14 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
       async function create(example) {
         const source = example ? item.example : item.starter;
         let html = await textFrom(source);
-        if (!dialog.open) return;
+        if (screen.hidden || stage !== 'list') return;
         if (!example) {
           const { document, slides } = openDocument(html);
-          rememberPageLayout(document, repeatableSlide(slides));
+          prepareTemplateSlides(document, slides);
           html = serialize(document);
         }
+        showList();
         openDeck(html, (example ? 'サンプル' : '新しい資料') + '.html', { source });
-        dialog.close();
       }
       if (item.example) actions.append(control('サンプル', 'arrow-right', () => create(true)));
       if (item.personal) actions.append(control('編集', 'file-pen-line', async () => edit(await api(path + '/' + item.id))));
@@ -209,20 +209,29 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
     }))]);
   }
 
-  $('open-template-settings').addEventListener('click', () => {
-    onOpen();
+  function closeView() {
+    if (screen.hidden && stage !== 'author') return true;
+    if (!canLeave()) return false;
     showList();
-    dialog.showModal();
+    showTemplates(false);
+    return true;
+  }
+
+  $('open-template-settings').addEventListener('click', () => {
+    showList();
+    showTemplates(true);
+    heading.focus();
   });
-  close.addEventListener('click', () => { if (canLeave()) dialog.close(); });
-  dialog.addEventListener('cancel', event => { if (!canLeave()) event.preventDefault(); });
-  dialog.addEventListener('close', () => { clearTimeout(previewTimer); previewRequest++; });
+  close.addEventListener('click', () => {
+    if (stage === 'register') return returnToList();
+    if (closeView()) $('open-template-settings').focus();
+  });
   window.addEventListener('beforeunload', event => {
-    if (!dialog.open || !isDirty()) return;
+    if (!isDirty()) return;
     event.preventDefault();
     event.returnValue = '';
   });
-  $('new-template').addEventListener('click', () => edit({ html: starterHtml }));
+  $('new-template').addEventListener('click', () => edit({ html: starterTemplate() }));
   $('template-file').addEventListener('change', event => {
     const [file] = event.target.files;
     event.target.value = '';
@@ -238,65 +247,73 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
     if (!files.length) return;
     sourceFiles = files;
     assetName.textContent = files[0].webkitRelativePath.split('/')[0];
-    status.textContent = '';
-    schedulePreview();
+    status.textContent = editStatus.textContent = '';
+    if (draft) {
+      Object.assign(draft, templateResources());
+      draft.change++;
+      board.refreshPreviews();
+      refreshState();
+    }
   });
 
-  function bundleTemplate(document, options) {
+  function templateResources() {
     const resources = createResources(builtIn);
     resources.addFiles(sourceFiles, { stripFolder: true });
     const sources = sourceName ? sourceFiles.filter(file => file.name === sourceName) :
       sourceFiles.filter(file => /\.html?$/i.test(file.name));
     const nested = sources.length === 1 ? sources[0].webkitRelativePath : '';
     const source = nested ? '/' + nested.slice(nested.indexOf('/') + 1) : '/' + (sourceName || 'template.html');
-    return resources.bundle(document, source, options);
+    return { resources, source };
   }
 
-  function schedulePreview(delay = 0) {
-    if (!dialog.open || stage !== 'author') return;
-    clearTimeout(previewTimer);
-    const request = ++previewRequest;
-    previewTimer = setTimeout(async () => {
+  function syncDraft() {
+    draft.change++;
+    code.value = serialize(draft.document);
+    refreshState();
+  }
+
+  code.addEventListener('input', () => {
+    if (!draft) return;
+    clearTimeout(htmlTimer);
+    pendingHtml = true;
+    refreshState();
+    htmlTimer = setTimeout(() => {
       try {
-        const { document, slides } = openDocument(code.value);
-        if (!slides.length) throw new Error('プレビューに表示するページを追加してください。');
-        const output = await bundleTemplate(document, { temporary: true, preview: true });
-        if (request !== previewRequest) return;
-        slideCount = slides.length;
-        activePage = Math.max(0, Math.min(activePage, slideCount - 1));
-        preview.srcdoc = previewFrame(output, activePage, { editing: false });
-        previewStatus.textContent = '';
-        const values = readTemplateTheme(document);
-        for (const field of themeFields) field.value = values[field.dataset.templateTheme];
+        const parsed = openDocument(code.value);
+        openDraft(parsed, board.currentIndex());
+        editStatus.textContent = '';
       } catch (error) {
-        if (request !== previewRequest) return;
-        slideCount = 0;
-        previewStatus.textContent = error.message;
+        editStatus.textContent = error.message;
       }
-      setPageControls();
-    }, delay);
+    }, 180);
+  });
+  for (const field of fields.slice(0, 2)) field.addEventListener('input', refreshState);
+  function updateRange(field) {
+    const unit = field.dataset.templateTheme === 'textSize' ? '%' : ' px';
+    const value = field.value + unit;
+    field.labels[0].querySelector('output').value = value;
+    field.setAttribute('aria-valuetext', value);
   }
 
-  code.addEventListener('input', () => schedulePreview(180));
-  previousPage.addEventListener('click', () => { activePage--; setPageControls(); schedulePreview(); });
-  nextPage.addEventListener('click', () => { activePage++; setPageControls(); schedulePreview(); });
   for (const field of themeFields) {
-    field.addEventListener('change', () => {
-      try {
-        code.value = setTemplateTheme(code.value, { [field.dataset.templateTheme]: field.value });
-        schedulePreview();
-      } catch (error) { previewStatus.textContent = error.message; }
+    field.addEventListener(field.type === 'radio' ? 'change' : 'input', () => {
+      const style = setTemplateTheme(draft.document, { [field.dataset.templateTheme]: field.value });
+      if (field.type === 'range') updateRange(field);
+      syncDraft();
+      if (field.type === 'radio') {
+        board.refreshPreviews();
+      } else {
+        board.updatePreviews(document => {
+          const previous = document.head.querySelector('style[data-slide-craft-theme]');
+          if (previous) previous.textContent = style.textContent;
+          else document.head.append(style.cloneNode(true));
+        });
+      }
     });
   }
 
   function add(kind, image) {
-    try {
-      const inserted = insertTemplatePart(code.value, activePage, kind, image);
-      if (!inserted) return;
-      code.value = inserted.html;
-      activePage = inserted.index;
-      schedulePreview();
-    } catch (error) { previewStatus.textContent = error.message; }
+    board.editCurrentSlide((document, slide) => insertTemplatePart(document, slide, kind, image));
   }
   addPart.addEventListener('click', () => {
     if (part.value === 'image-file') imagePicker.click();
@@ -306,25 +323,23 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
     const [file] = imagePicker.files;
     imagePicker.value = '';
     if (!file) return;
-    run(async () => {
-      if (!/^image\/(?:png|jpeg|gif|webp|svg\+xml|avif)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
-        throw new Error('8 MB以下のPNG、JPEG、GIF、WebP、SVG、AVIFを選んでください。');
-      }
-      add('image', { url: await dataUrl(file), name: file.name.replace(/\.[^.]+$/, '') });
-    });
+    const opening = draft;
+    const selected = board.currentIndex();
+    if (!/^image\/(?:png|jpeg|gif|webp|svg\+xml|avif)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
+      editStatus.textContent = '8 MB以下のPNG、JPEG、GIF、WebP、SVG、AVIFを選んでください。';
+      return;
+    }
+    dataUrl(file).then(url => {
+      if (draft === opening && board.currentIndex() === selected) add('image', { url, name: file.name.replace(/\.[^.]+$/, '') });
+    }).catch(error => { if (draft === opening) editStatus.textContent = error.message; });
   });
 
-  $('cancel-template').addEventListener('click', () => {
-    if (canLeave()) {
-      showList();
-      $('new-template').focus();
-    }
-  });
   async function saveTemplate() {
     const body = read();
     if (!current || current.html !== body.html || sourceFiles.length) {
       const { document } = openDocument(body.html);
-      body.html = serialize(await bundleTemplate(document, { keepTheme: true, strict: true }));
+      const { resources, source } = templateResources();
+      body.html = serialize(await resources.bundle(document, source, { keepTheme: true, strict: true }));
     }
     const saved = await api(current ? path + '/' + current.id : path, current ? 'PUT' : 'POST',
       { ...body, revision: current?.revision });
@@ -335,51 +350,61 @@ export function setupTemplates({ api, onTemplates, openDeck, onOpen, openCliGuid
     fields.forEach(field => { field.value = saved[field.id.slice('template-'.length)]; });
     baseline = read();
     $('delete-template').hidden = false;
-    $('template-form-title').textContent = 'テンプレートを編集';
-    cliRefresh.hidden = stage !== 'author';
+    if (draft) openDraft(openDocument(saved.html), board.currentIndex());
     await refresh();
     return saved;
   }
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (stage === 'details') {
-      setStage('author');
-      code.focus();
-      return;
-    }
     run(async () => {
       await saveTemplate();
       showList();
+      showTemplates(true);
       status.textContent = 'テンプレートを保存しました。';
     });
   });
-  cli.addEventListener('click', () => {
-    if (!form.reportValidity()) return;
+  function validateForm() {
+    if (form.checkValidity()) return true;
+    if (stage === 'author') board.showPanel();
+    form.reportValidity();
+    return false;
+  }
+
+  function editWithCli() {
+    if (busy || !validateForm()) return;
     run(async () => {
       const saved = current?.sourceFile && !isDirty() ? current : await saveTemplate();
       openCliGuide(saved.path);
     });
-  });
-  cliRefresh.addEventListener('click', () => {
+  }
+
+  function reloadFromCli() {
     if (!current || !canLeave()) return;
     run(async () => {
-      edit(await api(path + '/' + current.id));
-      status.textContent = 'CLIの変更を読み込みました。';
+      edit(await api(path + '/' + current.id), '', board.currentIndex());
+      editStatus.textContent = 'CLIの変更を読み込みました。';
     });
-  });
+  }
+
   $('delete-template').addEventListener('click', () => {
     if (!current || !window.confirm(current.name + ' を削除しますか？')) return;
     run(async () => {
       await api(path + '/' + current.id, 'DELETE');
       showList();
+      showTemplates(true);
       await refresh();
       status.textContent = 'テンプレートを削除しました。';
     });
   });
 
   return {
-    close: () => dialog.close(),
+    close: closeView,
+    returnToList,
+    editWithCli,
+    reloadFromCli,
+    syncDraft,
+    submit() { if (!busy && validateForm()) form.requestSubmit(); },
     async load() {
       const response = await fetch('/slide-kit/templates.json');
       if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');

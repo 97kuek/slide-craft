@@ -17,7 +17,7 @@
       <span class="sp"></span>
       <input class="fl" id="draft-search" type="search" placeholder="資料名・フォルダ名・HTMLのパス" aria-label="資料名・フォルダ名・HTMLのパス" autocomplete="off" disabled>
       <div class="home-actions">
-        <button class="btn" id="open-template-settings" type="button" aria-haspopup="dialog"><span class="icon icon-settings" aria-hidden="true"></span>テンプレート設定</button>
+        <button class="btn" id="open-template-settings" type="button"><span class="icon icon-settings" aria-hidden="true"></span>テンプレート設定</button>
         <button class="primary action-link" id="open-outline" type="button" disabled><span class="icon icon-plus" aria-hidden="true"></span>骨子をつくる</button>
       </div>
     </div>
@@ -68,12 +68,19 @@
       </div>
       <aside id="message-panel" class="pn">
         <div class="ph">
-          <h2>メッセージライン</h2>
+          <h2 id="editor-panel-title">メッセージライン</h2>
           <button class="ib" id="close-panel" aria-label="メッセージラインを閉じる" title="メッセージラインを閉じる"><span class="icon icon-panel-right-close" aria-hidden="true"></span></button>
         </div>
         <div id="messages"></div>
+        <div id="template-inspector" hidden>
+          <p id="template-edit-status" class="note" role="status"></p>
+        </div>
       </aside>
     </div>
+    <details id="template-code-drawer" class="template-code-drawer" hidden>
+      <summary><span class="icon icon-terminal" aria-hidden="true"></span><span>HTML</span><span class="icon icon-chevron-up" aria-hidden="true"></span></summary>
+      <textarea id="template-html" aria-label="HTML" rows="7" spellcheck="false"></textarea>
+    </details>
     <dialog id="slide-view-dialog" aria-labelledby="slide-view-title">
       <header class="flow-heading">
         <h2 id="slide-view-title">スライド表示</h2>
@@ -145,84 +152,75 @@
       </div>
     </form>
   </dialog>
-  <dialog id="template-settings" class="app-dialog" aria-labelledby="template-settings-title">
-    <header class="flow-heading">
-      <h2 id="template-settings-title">テンプレート設定</h2>
-      <button class="icon-control" id="close-template-settings" type="button" aria-label="閉じる" title="閉じる"><span class="icon icon-x" aria-hidden="true"></span></button>
+  <section id="template-settings" class="storyboard" aria-labelledby="template-settings-title" hidden>
+    <header class="bar">
+      <button class="ib" id="close-template-settings" type="button" aria-label="マイ資料へ戻る" title="マイ資料へ戻る"><span class="icon icon-chevron-left" aria-hidden="true"></span></button>
+      <h1 id="template-settings-title" class="dt" tabindex="-1">テンプレート設定</h1>
     </header>
-    <div class="template-settings-content">
-      <div id="template-library">
+    <p id="template-status" class="note" role="status"></p>
+      <div id="template-library" class="stage template-library-stage">
         <div id="templates" class="template-list"></div>
         <div class="template-library-actions">
           <button id="new-template" class="quiet action-link" type="button"><span class="icon icon-plus" aria-hidden="true"></span>テンプレートを作成</button>
           <label class="button quiet file-button action-link"><span class="icon icon-folder-open" aria-hidden="true"></span>テンプレートHTMLを登録<input id="template-file" type="file" accept=".html,.htm,text/html"></label>
         </div>
       </div>
-      <form id="template-form" class="template-form" hidden>
-        <div class="template-form-header">
-          <h3 id="template-form-title">テンプレートを作成</h3>
-          <button id="cancel-template" class="quiet" type="button">一覧に戻る</button>
-        </div>
-        <label for="template-name">テンプレート名</label>
-        <input id="template-name" maxlength="80" required>
-        <label for="template-description">説明</label>
-        <input id="template-description" maxlength="180" required>
-        <div id="template-editor" class="template-editor" hidden>
-          <section class="template-preview-pane" aria-labelledby="template-preview-label">
-            <div class="template-pane-header">
-              <h4 id="template-preview-label">プレビュー</h4>
-              <div class="template-preview-pages">
-                <button id="template-prev" class="icon-control" type="button" aria-label="前のページ" title="前のページ"><span class="icon icon-chevron-left" aria-hidden="true"></span></button>
-                <output id="template-page-count"></output>
-                <button id="template-next" class="icon-control" type="button" aria-label="次のページ" title="次のページ"><span class="icon icon-chevron-right" aria-hidden="true"></span></button>
+    <div id="template-register" class="stage" hidden>
+      <form id="template-form" hidden>
+        <section class="template-settings-group" aria-labelledby="template-details-label">
+          <h2 id="template-details-label">基本情報</h2>
+          <label for="template-name">テンプレート名</label>
+          <input id="template-name" maxlength="80" required>
+          <label for="template-description">説明</label>
+          <textarea id="template-description" maxlength="180" rows="2" required></textarea>
+        </section>
+        <section id="template-theme" class="template-settings-group" aria-labelledby="template-theme-title" hidden>
+          <h2 id="template-theme-title">色・書式</h2>
+          <div class="template-theme-fields">
+            <label>背景<input data-template-theme="background" type="color"></label>
+            <label>文字<input data-template-theme="text" type="color"></label>
+            <label>アクセント<input data-template-theme="accent" type="color"></label>
+            <fieldset class="template-font-options">
+              <legend>フォント</legend>
+              <div class="seg">
+                <label><input type="radio" name="template-font" data-template-theme="font" value="system"><span>ゴシック体</span></label>
+                <label><input type="radio" name="template-font" data-template-theme="font" value="noto"><span>Noto Sans JP</span></label>
+                <label><input type="radio" name="template-font" data-template-theme="font" value="serif"><span>明朝体</span></label>
               </div>
-            </div>
-            <div id="template-preview-viewport" class="template-preview-viewport">
-              <iframe id="template-preview" title="テンプレートのプレビュー" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
-            </div>
-            <p id="template-preview-status" class="note" role="status"></p>
-            <details class="template-theme">
-              <summary>色・書式</summary>
-              <div class="template-theme-fields">
-                <label>背景<input data-template-theme="background" type="color"></label>
-                <label>文字<input data-template-theme="text" type="color"></label>
-                <label>アクセント<input data-template-theme="accent" type="color"></label>
-                <label><span id="template-theme-font">フォント</span><select data-template-theme="font" aria-labelledby="template-theme-font"><option value="system">ゴシック体</option><option value="noto">Noto Sans JP</option><option value="serif">明朝体</option></select></label>
-                <label><span id="template-theme-text-size">文字サイズ</span><select data-template-theme="textSize" aria-labelledby="template-theme-text-size"><option value="compact">小</option><option value="standard">標準</option><option value="large">大</option></select></label>
-                <label><span id="template-theme-padding">余白</span><select data-template-theme="padding" aria-labelledby="template-theme-padding"><option value="compact">狭め</option><option value="standard">標準</option><option value="spacious">広め</option></select></label>
-                <label><span id="template-theme-radius">部品の角</span><select data-template-theme="radius" aria-labelledby="template-theme-radius"><option value="square">直角</option><option value="standard">標準</option><option value="round">丸め</option></select></label>
-              </div>
-            </details>
-          </section>
-          <section class="template-code-pane">
-            <div class="template-pane-header">
-              <label for="template-html">HTML</label>
-              <div class="template-insert">
-                <select id="template-part" aria-label="追加するページ・部品">
-                  <optgroup label="ページ"><option value="content">本文ページ</option><option value="cover">表紙</option><option value="chapter">章扉</option></optgroup>
-                  <optgroup label="部品"><option value="text">テキスト</option><option value="list">箇条書き</option><option value="columns">2カラム</option><option value="metric">指標</option><option value="flow">手順</option><option value="table">表</option><option value="chart">棒グラフ</option><option value="image-file">画像を挿入</option><option value="image">画像枠</option><option value="quote">引用</option><option value="note">注記・出典</option></optgroup>
-                </select>
-                <input id="template-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif" hidden>
-                <button id="add-template-part" class="icon-control" type="button" aria-label="ページ・部品を追加" title="ページ・部品を追加"><span class="icon icon-plus" aria-hidden="true"></span></button>
-              </div>
-            </div>
-            <textarea id="template-html" rows="16" spellcheck="false" required></textarea>
-          </section>
-        </div>
-        <div id="template-asset-controls" class="template-library-actions" hidden>
+            </fieldset>
+            <label class="template-range" for="template-theme-text-size">
+              <span id="template-theme-text-size-label">文字サイズ</span><output for="template-theme-text-size" aria-hidden="true"></output>
+              <input id="template-theme-text-size" aria-labelledby="template-theme-text-size-label" type="range" data-template-theme="textSize" min="75" max="130" value="100">
+            </label>
+            <label class="template-range" for="template-theme-padding">
+              <span id="template-theme-padding-label">余白</span><output for="template-theme-padding" aria-hidden="true"></output>
+              <input id="template-theme-padding" aria-labelledby="template-theme-padding-label" type="range" data-template-theme="padding" min="32" max="96" value="64">
+            </label>
+            <label class="template-range" for="template-theme-radius">
+              <span id="template-theme-radius-label">部品の角</span><output for="template-theme-radius" aria-hidden="true"></output>
+              <input id="template-theme-radius" aria-labelledby="template-theme-radius-label" type="range" data-template-theme="radius" min="0" max="24" value="8">
+            </label>
+          </div>
+        </section>
+        <section id="template-insert-panel" class="template-settings-group" aria-labelledby="template-insert-label" hidden>
+          <h2 id="template-insert-label">部品</h2>
+          <div class="template-insert">
+            <select id="template-part" aria-label="追加する部品">
+              <option value="text">テキスト</option><option value="list">箇条書き</option><option value="columns">2カラム</option><option value="metric">指標</option><option value="flow">手順</option><option value="table">表</option><option value="chart">棒グラフ</option><option value="image-file">画像を挿入</option><option value="image">画像枠</option><option value="quote">引用</option><option value="note">注記・出典</option>
+            </select>
+            <input id="template-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif" hidden>
+            <button id="add-template-part" class="ib" type="button" aria-label="部品を追加" title="部品を追加"><span class="icon icon-plus" aria-hidden="true"></span></button>
+          </div>
+        </section>
+        <div id="template-asset-controls" class="template-library-actions">
           <label class="button quiet file-button action-link"><span class="icon icon-folder-open" aria-hidden="true"></span>素材フォルダを選ぶ<input id="template-assets" type="file" webkitdirectory multiple></label>
           <span id="template-assets-name" class="note"></span>
         </div>
-        <div class="template-form-actions">
-          <button id="template-cli" class="quiet action-link" type="button" hidden><span class="icon icon-terminal" aria-hidden="true"></span>CLIで編集</button>
-          <button id="template-cli-refresh" class="icon-control" type="button" aria-label="CLIの変更を読み込む" title="CLIの変更を読み込む" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span></button>
-          <button id="save-template" class="primary" type="submit"><span class="icon icon-save" aria-hidden="true"></span><span id="save-template-label">テンプレートを保存</span></button>
-          <button id="delete-template" class="quiet template-delete" type="button" hidden><span class="icon icon-trash-2" aria-hidden="true"></span>削除</button>
-        </div>
+        <button id="delete-template" class="quiet action-link template-delete" type="button" hidden><span class="icon icon-trash-2" aria-hidden="true"></span>削除</button>
       </form>
-      <p id="template-status" class="note" role="status"></p>
+      <button id="register-template" class="primary action-link" form="template-form" type="submit"><span class="icon icon-save" aria-hidden="true"></span>テンプレートを保存</button>
     </div>
-  </dialog>
+  </section>
   <dialog id="cli-guide" class="app-dialog" aria-labelledby="cli-title">
     <header class="flow-heading">
       <h2 id="cli-title">CLIで編集</h2>

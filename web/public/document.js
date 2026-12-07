@@ -126,11 +126,64 @@ export function rememberPageLayout(document, layout) {
   document.head.append(template);
 }
 
+export function namedPageLayouts(document) {
+  return [...document.head.querySelectorAll('template[data-slide-craft-layout]')]
+    .map(template => ({ label: template.dataset.slideCraftLayout, slide: template.content.querySelector('section.slide') }))
+    .filter(({ label, slide }) => label && slide);
+}
+
+export function prepareTemplateSlides(document, slides) {
+  const named = slides.filter(slide => slide.dataset.storyboardLayout?.trim());
+  const sample = repeatableSlide(slides);
+  if (!named.length) {
+    rememberPageLayout(document, sample);
+    return slides;
+  }
+
+  const cover = named.find(slide => slide.matches('.cover, .title-slide'));
+  const defaultPage = sample ?? cover ?? named[0];
+  const existing = new Set(namedPageLayouts(document).map(({ label }) => label));
+  for (const slide of named) {
+    const label = slide.dataset.storyboardLayout.trim();
+    if (!existing.has(label)) {
+      const template = document.createElement('template');
+      template.dataset.slideCraftLayout = label;
+      const layout = slide === sample ? createPage(document, slide, { title: '新しいスライド' }) : slide.cloneNode(true);
+      delete layout.dataset.storyboardLayout;
+      layout.dataset.storyboardPageName = label;
+      if (slide === sample) layout.querySelectorAll('[data-storyboard-example]').forEach(example => example.remove());
+      template.content.append(layout);
+      document.head.append(template);
+      existing.add(label);
+    }
+    delete slide.dataset.storyboardLayout;
+    if (slide !== defaultPage && slide !== cover) slide.remove();
+  }
+  if (sample && named.includes(sample)) {
+    sample.querySelectorAll('[data-storyboard-example]').forEach(example => example.remove());
+    for (const field of slideFields(sample)) {
+      if (['title', 'message', 'placeholder'].includes(field.id)) field.write('');
+    }
+  }
+  if (cover) {
+    for (const field of slideFields(cover)) {
+      if (field.id === 'title') field.write('新しい資料');
+      else if (field.id === 'message') field.write('');
+    }
+  }
+  rememberPageLayout(document, sample);
+  return slides.filter(slide => slide.isConnected);
+}
+
 export function applyPageAction(deck, index, action, target) {
   const slide = deck.slides[index];
   if (action === 'add') {
     const layout = deck.document.head.querySelector(pageLayout)?.content.querySelector('section.slide');
-    const blank = createPage(deck.document, layout, { title: '新しいスライド' });
+    const blank = target?.cloneNode(true) ?? createPage(deck.document, layout, { title: '新しいスライド' });
+    if (deck.author && blank.dataset.storyboardLayout) {
+      blank.dataset.storyboardPageName = blank.dataset.storyboardLayout;
+      delete blank.dataset.storyboardLayout;
+    }
     if (deck.legacy) blank.dataset.legacyId = crypto.randomUUID();
     if (slide) slide.after(blank);
     else deck.anchor.before(blank);

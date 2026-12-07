@@ -31,71 +31,138 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.equal(await page.getByText('Googleでログイン').count(), 0);
   const settingsButton = page.getByRole('button', { name: 'テンプレート設定', exact: true });
   await settingsButton.click();
-  const settings = page.getByRole('dialog', { name: 'テンプレート設定', exact: true });
+  const settings = page.locator('#template-settings');
+  assert.equal(await settings.evaluate(screen => screen.tagName), 'SECTION');
+  assert.equal(await page.locator('#workspace').isVisible(), false);
   assert.equal(await settings.getByText('マイスキル', { exact: true }).count(), 0);
   assert.equal(await settings.getByLabel('新しい資料のフォント').count(), 0);
   assert.equal(await settings.locator('#html-file').count(), 0);
   await settings.getByText('neoAIテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'テンプレートを作成', exact: true }).click();
-  const templateCode = settings.getByRole('textbox', { name: 'HTML', exact: true });
+  const author = page.locator('#editor');
+  await author.waitFor();
+  assert.equal(await settings.isVisible(), false);
+  const templateCode = author.getByRole('textbox', { name: 'HTML', exact: true });
   assert.equal(await templateCode.count(), 0);
-  const templateName = settings.getByRole('textbox', { name: 'テンプレート名' });
-  const description = settings.getByRole('textbox', { name: '説明', exact: true });
-  const saveTemplate = settings.getByRole('button', { name: 'テンプレートを保存', exact: true });
+  const templateName = page.getByRole('textbox', { name: 'テンプレート名' });
+  const description = page.getByRole('textbox', { name: '説明', exact: true });
   assert.ok(await templateName.evaluate(input => input.required && input.validity.valueMissing));
   await templateName.fill('セミナーテンプレート');
   assert.ok(await description.evaluate(input => input.required && input.validity.valueMissing));
-  await description.fill('発表用の白紙テンプレート');
-  await settings.getByRole('button', { name: 'プレビューを開く' }).click();
-  assert.match(await templateCode.inputValue(), /<div class="ttl"><\/div>/);
-  const templateFrame = settings.frameLocator('#template-preview');
-  await templateFrame.locator('section.slide').waitFor();
-  assert.equal((await templateFrame.locator('.ttl').textContent()).trim(), '');
-  const part = settings.getByRole('combobox', { name: '追加するページ・部品' });
-  const insert = settings.getByRole('button', { name: 'ページ・部品を追加' });
+  await description.fill('発表用のテンプレート');
+
+  const sampleCards = author.locator('#slides .slide-card');
+  assert.deepEqual((await sampleCards.locator('.selector-title').allTextContents()).map(text => text.trim()),
+    ['表紙', '章扉', '本文', '比較表', '指標・グラフ', '手順・画像']);
+  const preview = pageNumber => author.frameLocator('iframe[title="' + pageNumber + 'ページ目のプレビュー"]');
+  for (const [number, component] of [[1, '.cover'], [2, '.st'], [3, 'blockquote'], [4, 'table'], [5, 'meter'], [6, 'svg']]) {
+    await sampleCards.nth(number - 1).locator('.selector').click();
+    await preview(number).locator(component).first().waitFor();
+    assert.ok(await preview(number).locator('section.slide').evaluate(slide => slide.scrollHeight <= slide.clientHeight + 1));
+  }
+  await author.getByRole('button', { name: '1枚', exact: true }).click();
+  assert.equal(await author.locator('.slide-card:visible').count(), 1);
+  await author.getByRole('button', { name: '前のページ', exact: true }).click();
+  assert.equal(await author.locator('#page-number').textContent(), '5 / 6');
+  await author.getByRole('button', { name: '一覧', exact: true }).click();
+  assert.equal(await author.locator('.slide-card:visible').count(), 6);
+  await sampleCards.nth(3).getByRole('button', { name: /^ページを並べ替え/ }).press('ArrowUp');
+  assert.match(await sampleCards.nth(2).locator('.selector-title').textContent(), /比較表/);
+  await author.getByRole('button', { name: '編集を元に戻す', exact: true }).click();
+  assert.match(await sampleCards.nth(2).locator('.selector-title').textContent(), /本文/);
+
+  const authorLayout = await author.evaluate(screen => {
+    const bounds = selector => screen.querySelector(selector).getBoundingClientRect();
+    const left = bounds('#stage');
+    const right = bounds('#message-panel');
+    return {
+      fullPage: screen.getBoundingClientRect().height === window.innerHeight,
+      columns: left.right <= right.left && left.top === right.top,
+      htmlDocked: bounds('#template-code-drawer').bottom === screen.getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(authorLayout.fullPage && authorLayout.columns && authorLayout.htmlDocked);
+  await author.locator('#template-code-drawer summary').click();
+  assert.match(await templateCode.inputValue(), /data-storyboard-layout="比較表"/);
+  await templateCode.fill((await templateCode.inputValue()).replace('概要を1ページで伝える', 'HTMLで更新'));
+  await preview(3).getByText('HTMLで更新', { exact: true }).waitFor();
+  await preview(3).locator('.ttl').fill('ボードで更新');
+  assert.match(await templateCode.inputValue(), /ボードで更新/);
+  await author.locator('#template-code-drawer summary').click();
+  assert.equal(await templateCode.isVisible(), false);
+
+  const authorViewport = page.viewportSize();
+  await page.setViewportSize({ width: 590, height: 740 });
+  assert.equal(await author.locator('#message-panel').evaluate(panel => getComputedStyle(panel).position), 'absolute');
+  await author.getByRole('button', { name: 'テンプレート設定を閉じる' }).click();
+  assert.equal(await author.locator('#message-panel').isVisible(), false);
+  await author.getByRole('button', { name: 'テンプレート設定を開く' }).click();
+  await page.setViewportSize(authorViewport);
+
+  await sampleCards.nth(2).locator('.selector').click();
+  const part = author.getByRole('combobox', { name: '追加する部品' });
+  const insert = author.getByRole('button', { name: '部品を追加' });
   await part.selectOption('chart');
   await insert.click();
-  await templateFrame.locator('meter').first().waitFor();
-  await part.selectOption('cover');
-  await insert.click();
-  await templateFrame.locator('.cover').getByText('資料タイトル').waitFor();
-  await settings.getByRole('button', { name: '前のページ' }).click();
-  await templateFrame.locator('meter').first().waitFor();
-  await settings.getByText('色・書式', { exact: true }).click();
-  await settings.getByLabel('背景', { exact: true }).fill('#f4f1ff');
-  await settings.getByLabel('フォント', { exact: true }).selectOption('noto');
-  await settings.getByLabel('文字サイズ', { exact: true }).selectOption('large');
-  await settings.getByLabel('余白', { exact: true }).selectOption('spacious');
+  await preview(3).locator('meter').first().waitFor();
+  await sampleCards.nth(2).getByRole('button', { name: 'この後ろにページを追加' }).click();
+  await author.getByRole('group', { name: '追加するスライドの型' }).getByRole('button', { name: '表紙', exact: true }).click();
+  await preview(4).locator('.cover').getByText('調査結果の共有').waitFor();
+  await sampleCards.nth(2).locator('.selector').click();
+  assert.ok(await author.locator('.template-font-options label').evaluateAll(labels => labels.every(label => {
+    const { left, right } = label.getBoundingClientRect();
+    const text = label.querySelector('span').getBoundingClientRect();
+    return text.left >= left && text.right <= right;
+  })));
+  await author.getByRole('radio', { name: 'Noto Sans JP' }).check();
   await page.waitForFunction(() => {
-    const slide = document.querySelector('#template-preview').contentDocument?.querySelector('section.slide');
-    return slide && getComputedStyle(slide).backgroundColor === 'rgb(244, 241, 255)' &&
-      getComputedStyle(slide).fontFamily.includes('Noto Sans JP') && getComputedStyle(slide).paddingTop === '88px';
+    const slide = document.querySelector('#slides iframe[title="3ページ目のプレビュー"]')
+      ?.contentDocument?.querySelector('section.slide');
+    return slide && getComputedStyle(slide).fontFamily.includes('Noto Sans JP');
   });
+  const previewDocument = await preview(3).locator('html').elementHandle();
+  await author.getByLabel('背景', { exact: true }).fill('#f4f1ff');
+  await author.getByRole('slider', { name: '文字サイズ', exact: true }).fill('117');
+  await author.getByRole('slider', { name: '余白', exact: true }).fill('83');
+  await author.getByRole('slider', { name: '部品の角', exact: true }).fill('13');
+  assert.equal(await author.getByRole('slider', { name: '余白' }).getAttribute('aria-valuetext'), '83 px');
+  const styles = await previewDocument.evaluate(html => {
+    const slide = html.querySelector('section.slide');
+    const style = getComputedStyle(slide);
+    return [style.backgroundColor, style.paddingTop, style.fontSize, style.getPropertyValue('--sc-radius')];
+  });
+  assert.deepEqual(styles, ['rgb(244, 241, 255)', '83px', '23px', '13px']);
   await part.selectOption('image-file');
-  await settings.locator('#template-image').setInputFiles({ name: '配置図.svg', mimeType: 'image/svg+xml',
+  await author.locator('#template-image').setInputFiles({ name: '配置図.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="32"><rect width="100" height="32"/></svg>') });
-  await templateFrame.getByRole('img', { name: '配置図' }).evaluate(async img => { await img.decode(); });
+  await preview(3).getByRole('img', { name: '配置図' }).evaluate(async img => { await img.decode(); });
   const unload = page.waitForEvent('dialog');
   await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
   const confirmation = await unload;
   assert.equal(confirmation.type(), 'beforeunload');
   await confirmation.dismiss();
   assert.equal(await templateName.inputValue(), 'セミナーテンプレート');
-  assert.equal(await description.inputValue(), '発表用の白紙テンプレート');
-  await settings.getByRole('button', { name: 'CLIで編集' }).click();
+  assert.equal(await description.inputValue(), '発表用のテンプレート');
+  await author.getByRole('button', { name: 'CLIで編集' }).click();
   const templateGuide = page.getByRole('dialog', { name: 'CLIで編集', exact: true });
   const templatePathCopy = templateGuide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true });
   await templatePathCopy.click();
   await templateGuide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
   const templatePath = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(templatePath.endsWith('.html'));
-  const cliHtml = (await readFile(templatePath, 'utf8')).replace('<div class="ttl"></div>', '<div class="ttl">CLIで変更</div>');
+  const savedTemplateHtml = await readFile(templatePath, 'utf8');
+  assert.match(savedTemplateHtml, /data-text-size="117"/);
+  assert.match(savedTemplateHtml, /data-padding="83"/);
+  assert.match(savedTemplateHtml, /data-radius="13"/);
+  const cliHtml = savedTemplateHtml.replace('ボードで更新', 'CLIで変更');
   await writeFile(templatePath, cliHtml);
   await templateGuide.getByRole('button', { name: '閉じる' }).click();
-  await settings.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
-  await templateFrame.getByText('CLIで変更').waitFor();
-  await saveTemplate.click();
+  await author.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
+  await preview(3).getByText('CLIで変更').waitFor();
+  assert.equal(await author.getByRole('slider', { name: '余白' }).inputValue(), '83');
+  await author.getByRole('button', { name: 'テンプレートを保存', exact: true }).click();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
+  const saveTemplate = settings.getByRole('button', { name: 'テンプレートを保存', exact: true });
   const kit = join(directory, 'template-assets');
   await mkdir(join(kit, 'slides', 'styles'), { recursive: true });
   await mkdir(join(kit, 'slides', 'figures'));
@@ -124,7 +191,17 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.getByText('テンプレートを保存しました。', { exact: true }).waitFor();
   await settings.getByText('研究室テンプレート', { exact: true }).waitFor();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
-  await settings.getByRole('button', { name: '閉じる', exact: true }).click();
+  await settings.getByRole('button', { name: 'セミナーテンプレートで新規作成', exact: true }).click();
+  await page.getByText('新しい資料.html', { exact: true }).waitFor();
+  assert.equal(await page.locator('.slide-card').count(), 3);
+  await page.locator('.slide-card').nth(1).getByRole('button', { name: 'この後ろにページを追加' }).click();
+  const chooser = page.getByRole('group', { name: '追加するスライドの型' });
+  await chooser.getByRole('button', { name: '比較表', exact: true }).click();
+  const tablePage = page.frameLocator('iframe[title="3ページ目のプレビュー"]');
+  await tablePage.getByRole('table', { name: '候補案の比較' }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#back').click();
+  await settingsButton.waitFor();
 
   const source = await readFile(new URL('../examples/neoai.html', import.meta.url));
   await page.locator('#html-file').setInputFiles({ name: '見本.html', mimeType: 'text/html', buffer: source });

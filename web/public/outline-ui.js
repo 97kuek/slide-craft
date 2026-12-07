@@ -1,4 +1,4 @@
-import { createPage, openDocument, rememberPageLayout, repeatableSlide, serialize, slideFields } from './document.js';
+import { createPage, openDocument, prepareTemplateSlides, repeatableSlide, serialize, slideFields } from './document.js';
 import { icon } from './board.js';
 
 const $ = id => document.getElementById(id);
@@ -11,9 +11,10 @@ function element(tag, text, className) {
 }
 
 function outlineDocument(starter, pages, title) {
-  const { document, slides } = openDocument(starter);
+  const parsed = openDocument(starter);
+  const { document } = parsed;
+  const slides = prepareTemplateSlides(document, parsed.slides);
   const sample = repeatableSlide(slides);
-  rememberPageLayout(document, sample);
   document.title = title;
   const cover = slides.find(slide => slide.matches('.cover, .title-slide'));
   if (cover) slideFields(cover).find(field => field.id === 'title')?.write(title);
