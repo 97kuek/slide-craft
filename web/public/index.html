@@ -105,6 +105,13 @@
       <p id="export-status" class="note" role="status"></p>
     </dialog>
   </section>
+  <dialog id="merge-dialog" class="app-dialog" aria-labelledby="merge-title">
+    <form method="dialog">
+      <h2 id="merge-title">重なった変更を確認</h2>
+      <div class="merge-list"></div>
+      <div class="merge-actions"><button value="cancel" formnovalidate>あとで確認</button><button class="primary" value="apply">選んだ内容で保存</button></div>
+    </form>
+  </dialog>
   <dialog id="outline-dialog" class="app-dialog" aria-labelledby="outline-title">
     <header class="flow-heading">
       <h2 id="outline-title">骨子をつくる</h2>

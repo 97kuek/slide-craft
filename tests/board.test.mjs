@@ -754,3 +754,58 @@ test('template common parts inherit, follow page order, and export with a CLI la
   assert.match(slideXml, /<a:t>Research footer<\/a:t>/);
   assert.match(slideXml, /<a:t>8<\/a:t>/);
 });
+
+test('browser and file edits merge by page and an overlapping edit can be resolved', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'sc-concurrent-'));
+  const project = join(directory, 'project');
+  await mkdir(project);
+  const file = join(project, '並行編集.html');
+  const slides = Array.from({ length: 6 }, (_, i) => '<section class="slide"><div class="ttl">ページ' + (i + 1) +
+    '</div><div class="lead">元の主張' + (i + 1) + '</div></section>');
+  const original = '<!doctype html><main>' + slides.join('\n') + '</main>';
+  await writeFile(file, original);
+  let server = await startLocalServer({ directory, projectRoots: [project], port: 0 });
+  async function stop() {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+  t.after(async () => { await stop(); await rm(directory, { recursive: true, force: true }); });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const url = () => 'http://127.0.0.1:' + server.address().port + '/?f=' + encodeURIComponent(file);
+  const message = n => page.locator('[data-message-for="' + (n - 1) + '"] [data-field=message]');
+  const cli = () => page.getByRole('button', { name: 'CLIで編集', exact: true }).click();
+  await page.goto(url());
+  await cli();
+  await page.locator('#cli-guide').waitFor();
+  await page.locator('#close-cli-guide').click();
+  // Interleave a real filesystem write after the browser edit but before its PUT reaches the server.
+  const changeFile = (from, to) => page.route('**/api/decks/file-*', async route => {
+    if (route.request().method() === 'PUT') await writeFile(file, (await readFile(file, 'utf8')).replace(from, to));
+    await route.continue();
+  }, { times: 1 });
+  await changeFile('元の主張5', '外部で変更した5枚目');
+  await message(2).fill('ブラウザで変更した2枚目');
+  await page.locator('#save').click();
+  await page.getByText('元のHTMLに保存済み', { exact: true }).waitFor();
+  assert.match(await readFile(file, 'utf8'), /ブラウザで変更した2枚目[\s\S]*外部で変更した5枚目/);
+  assert.equal(await message(5).textContent(), '外部で変更した5枚目');
+  await page.reload();
+  await message(2).waitFor();
+  assert.equal(await message(2).textContent(), 'ブラウザで変更した2枚目');
+  await changeFile('ブラウザで変更した2枚目', 'ファイル側の2枚目');
+  await message(2).fill('ブラウザ側の2枚目');
+  const conflict = page.getByRole('dialog', { name: '重なった変更を確認' });
+  await conflict.waitFor();
+  assert.match(await conflict.innerText(), /2枚目[\s\S]*ブラウザ側の2枚目[\s\S]*ファイル側の2枚目/);
+  await conflict.getByText('あとで確認').click();
+  assert.match(await readFile(file, 'utf8'), /ファイル側の2枚目/);
+  assert.equal(await message(2).textContent(), 'ブラウザ側の2枚目');
+  await page.locator('#save').click();
+  await conflict.locator('input[value=mine]').check();
+  await conflict.getByText('選んだ内容で保存').click();
+  await page.getByText('元のHTMLに保存済み', { exact: true }).waitFor();
+  assert.match(await readFile(file, 'utf8'), /ブラウザ側の2枚目[\s\S]*外部で変更した5枚目/);
+});

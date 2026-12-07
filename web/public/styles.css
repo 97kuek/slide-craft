@@ -304,3 +304,11 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 #template-layout-warning button:hover{text-decoration:underline}
 #template-register #template-layout-warning{display:none}
 #slides .measure-template[hidden]{display:block!important;position:absolute!important;visibility:hidden;pointer-events:none}
+
+#merge-dialog{width:min(52rem,94vw);max-height:86dvh}
+#merge-dialog form{padding:1rem;display:grid;gap:1rem}
+.merge-list fieldset{border:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.merge-list legend{font-weight:700;padding:.5rem 0}
+.merge-list label{min-width:0;cursor:pointer}
+.merge-list pre{max-height:15rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f5fa;padding:.6rem}
+.merge-actions{display:flex;justify-content:flex-end;gap:.5rem}

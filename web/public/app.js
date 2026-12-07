@@ -1,3 +1,4 @@
+import { compareEdits, resolveConflicts } from './merge-edits.js';
 import { openDocument, presentationFrame, serialize } from './document.js';
 import { createBoard, icon } from './board.js';
 import { createResources } from './resources.js';
@@ -191,6 +192,7 @@ function loadDeck(html, name, values = {}) {
     source: values.source ?? '/' + name,
     id: values.id,
     revision: values.revision,
+    baseline: serialize(parsed.document),
     path: values.path,
     projectRoot: values.projectRoot,
     direct: Boolean(values.direct),
@@ -276,22 +278,44 @@ function changed({ immediate = false } = {}) {
 
 function saveDraft(active, manual = false) {
   clearTimeout(active.saveTimer);
-  if (active.saving && active.queued === active.change) return active.saving;
+  if (active.saving) {
+    if (active.queued === active.change) return active.saving;
+    return active.saving.then(() => saveDraft(active, manual));
+  }
   if (!active.dirty && active.id) {
     if (manual) inform(active.direct ? '元のHTMLに保存しました。' : 'マイ資料に保存しました。');
     return Promise.resolve();
   }
   if (!manual && !active.dirty) return Promise.resolve();
-  const snapshot = active.change;
-  const document = active.document.cloneNode(true);
-  const pending = active.saving ?? Promise.resolve();
+  let snapshot = active.change;
+  let document = active.document.cloneNode(true);
   active.queued = snapshot;
-  const saving = pending.then(async () => {
-    const output = active.direct ? document : await active.resources.bundle(document, active.source, { keepTheme: true, onDisk: true });
-    const path = active.id ? '/api/decks/' + active.id : '/api/decks';
-    const saved = await api(path, active.id ? 'PUT' : 'POST', {
-      html: serialize(output), name: active.name, revision: active.revision,
-    });
+  const saving = Promise.resolve().then(async () => {
+    let saved;
+    for (let attempt = 0; ; attempt++) {
+      const output = active.direct ? document : await active.resources.bundle(document, active.source, { keepTheme: true, onDisk: true });
+      try {
+        saved = await api(active.id ? '/api/decks/' + active.id : '/api/decks', active.id ? 'PUT' : 'POST', {
+          html: serialize(output), name: active.name, revision: active.revision,
+        });
+        break;
+      } catch (error) {
+        if (error.status !== 409 || !active.id || active !== deck || attempt >= 3) throw error;
+        const latest = await api('/api/decks/' + active.id);
+        if (active !== deck) throw error;
+        const disk = openDocument(latest.html, { direct: active.direct });
+        const diskHtml = serialize(disk.document);
+        snapshot = active.change;
+        const merge = compareEdits(active.baseline, serialize(active.document), diskHtml);
+        const choices = merge.conflicts.length ? await resolveConflicts(merge.conflicts) : new Map();
+        if (!choices || active !== deck || active.change !== snapshot) throw new Error('ブラウザの編集を保持しています。保存ボタンから変更を確認できます。');
+        const merged = openDocument(merge.resolve(choices), { direct: active.direct });
+        Object.assign(active, merged, { revision: latest.revision, baseline: diskHtml, queued: snapshot });
+        document = merged.document.cloneNode(true);
+        board.open(board.currentIndex());
+      }
+    }
+    active.baseline = serialize(document);
     const initial = !active.id;
     Object.assign(active, saved, { saveBlocked: false });
     if (active.change === snapshot) active.dirty = false;
