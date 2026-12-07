@@ -168,9 +168,10 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     session.timer = setTimeout(() => { saveNow(session).catch(() => {}); }, 350);
   }
 
-  async function open(id, discard = false) {
+  async function open(id, discard = false, templateId) {
     if (loading || active?.openingBoard) return;
     onOpen();
+    $('outline-title').textContent = templateId ? '資料を作成' : '骨子をつくる';
     const previous = active;
     requestedId = id;
     loadError = null;
@@ -181,7 +182,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     try {
       if (!discard && previous && previous.id !== id) await saveNow(previous);
       if (!id) {
-        active = newSession(crypto.randomUUID());
+        active = newSession(crypto.randomUUID(), { template: templateId });
       } else if (!discard && previous?.id === id && unsaved(previous)) {
         active = previous;
       } else {

@@ -1,6 +1,6 @@
 import { pageIssues } from './template-checks.js';
 import { icon } from './board.js';
-import { openDocument, prepareTemplateSlides, serialize } from './document.js';
+import { openDocument, serialize } from './document.js';
 import { createResources, dataUrl } from './resources.js';
 import { insertTemplatePart, starterTemplate } from './template-components.js';
 import { commonPartValues, hasCommonOverride, pruneCommonPartAssets, refreshChromeFrame, setCommonPart, syncSlideChrome } from './slide-chrome.js';
@@ -16,7 +16,7 @@ async function textFrom(url) {
   return response.text();
 }
 
-export function setupTemplates({ api, onTemplates, openDeck, showTemplates, openCliGuide, showAuthor, updateAuthor, board }) {
+export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate, showTemplates, openCliGuide, showAuthor, updateAuthor, board }) {
   const screen = $('template-settings');
   const heading = $('template-settings-title');
   const close = $('close-template-settings');
@@ -209,16 +209,12 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
         return button;
       };
       async function create(example) {
-        const source = example ? item.example : item.starter;
-        let html = await textFrom(source);
+        if (!example) return createFromTemplate(item.id);
+        const source = item.example;
+        const html = await textFrom(source);
         if (screen.hidden || stage !== 'list') return;
-        if (!example) {
-          const { document, slides } = openDocument(html);
-          prepareTemplateSlides(document, slides);
-          html = serialize(document);
-        }
         showList();
-        openDeck(html, (example ? 'サンプル' : '新しい資料') + '.html', { source });
+        openDeck(html, 'サンプル.html', { source });
       }
       if (item.example) actions.append(control('サンプル', 'arrow-right', () => create(true)));
       if (item.personal) actions.append(control('編集', 'file-pen-line', async () => edit(await api(path + '/' + item.id))));

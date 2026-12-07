@@ -539,7 +539,7 @@ for (const button of $('export-dialog').querySelectorAll('[data-export-format]')
   button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
 const templateLibrary = setupTemplates({
-  api, board, openDeck: loadDeck, openCliGuide,
+  api, board, openDeck: loadDeck, createFromTemplate: id => outline.open(undefined, false, id), openCliGuide,
   showTemplates(visible) {
     openRequest++;
     setBoardContext(null);

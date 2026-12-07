@@ -262,10 +262,12 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.getByText('研究室テンプレート', { exact: true }).waitFor();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'セミナーテンプレートで新規作成', exact: true }).click();
-  await page.getByText('新しい資料.html', { exact: true }).waitFor();
+  await page.getByLabel('資料名', { exact: true }).fill('セミナー報告');
+  await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
+  await page.getByText('セミナー報告.html', { exact: true }).waitFor();
   assert.equal(await page.locator('.slide-card').count(), 3);
   const coverFromTemplate = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
-  await coverFromTemplate.getByText('新しい資料', { exact: true }).waitFor();
+  await coverFromTemplate.getByText('セミナー報告', { exact: true }).waitFor();
   assert.equal(await coverFromTemplate.locator('.mock-title-flow').count(), 1);
   const bodyFromTemplate = page.frameLocator('iframe[title="2ページ目のプレビュー"]');
   await bodyFromTemplate.getByText('根拠の見出し', { exact: true }).waitFor();
@@ -713,6 +715,8 @@ test('template common parts inherit, follow page order, and export with a CLI la
   await editor.getByRole('button', { name: 'テンプレートを保存' }).click();
   const library = page.locator('#template-settings');
   await library.getByRole('button', { name: '共通パーツ検証で新規作成' }).click();
+  await page.getByLabel('資料名', { exact: true }).fill('共通パーツの資料');
+  await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
   await frame(2).getByText('Research footer').waitFor();
   assert.equal(await frame(2).locator('.sc-common-number').textContent(), '8');
   async function download(name) {
