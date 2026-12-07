@@ -38,7 +38,7 @@ async function replaceAsync(text, pattern, replace) {
   return chunks.join('') + text.slice(tail);
 }
 
-function dataUrl(blob) {
+export function dataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);

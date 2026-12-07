@@ -499,7 +499,7 @@ for (const button of $('export-dialog').querySelectorAll('[data-export-format]')
   button.addEventListener('click', () => exportDeck(button.dataset.exportFormat));
 }
 const templateLibrary = setupTemplates({
-  api, openDeck: loadDeck, onOpen: () => { openRequest++; },
+  api, openDeck: loadDeck, openCliGuide, onOpen: () => { openRequest++; },
   onTemplates(items) {
     templates = items;
     $('open-outline').disabled = !templates.length;

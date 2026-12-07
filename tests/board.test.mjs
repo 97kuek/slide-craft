@@ -37,7 +37,8 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.equal(await settings.locator('#html-file').count(), 0);
   await settings.getByText('neoAIテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'テンプレートを作成', exact: true }).click();
-  assert.match(await settings.getByRole('textbox', { name: 'HTML', exact: true }).inputValue(), /<section class="slide/);
+  const templateCode = settings.getByRole('textbox', { name: 'HTML', exact: true });
+  assert.equal(await templateCode.count(), 0);
   const templateName = settings.getByRole('textbox', { name: 'テンプレート名' });
   const description = settings.getByRole('textbox', { name: '説明', exact: true });
   const saveTemplate = settings.getByRole('button', { name: 'テンプレートを保存', exact: true });
@@ -45,6 +46,35 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await templateName.fill('セミナーテンプレート');
   assert.ok(await description.evaluate(input => input.required && input.validity.valueMissing));
   await description.fill('発表用の白紙テンプレート');
+  await settings.getByRole('button', { name: 'プレビューを開く' }).click();
+  assert.match(await templateCode.inputValue(), /<div class="ttl"><\/div>/);
+  const templateFrame = settings.frameLocator('#template-preview');
+  await templateFrame.locator('section.slide').waitFor();
+  assert.equal((await templateFrame.locator('.ttl').textContent()).trim(), '');
+  const part = settings.getByRole('combobox', { name: '追加するページ・部品' });
+  const insert = settings.getByRole('button', { name: 'ページ・部品を追加' });
+  await part.selectOption('chart');
+  await insert.click();
+  await templateFrame.locator('meter').first().waitFor();
+  await part.selectOption('cover');
+  await insert.click();
+  await templateFrame.locator('.cover').getByText('資料タイトル').waitFor();
+  await settings.getByRole('button', { name: '前のページ' }).click();
+  await templateFrame.locator('meter').first().waitFor();
+  await settings.getByText('色・書式', { exact: true }).click();
+  await settings.getByLabel('背景', { exact: true }).fill('#f4f1ff');
+  await settings.getByLabel('フォント', { exact: true }).selectOption('noto');
+  await settings.getByLabel('文字サイズ', { exact: true }).selectOption('large');
+  await settings.getByLabel('余白', { exact: true }).selectOption('spacious');
+  await page.waitForFunction(() => {
+    const slide = document.querySelector('#template-preview').contentDocument?.querySelector('section.slide');
+    return slide && getComputedStyle(slide).backgroundColor === 'rgb(244, 241, 255)' &&
+      getComputedStyle(slide).fontFamily.includes('Noto Sans JP') && getComputedStyle(slide).paddingTop === '88px';
+  });
+  await part.selectOption('image-file');
+  await settings.locator('#template-image').setInputFiles({ name: '配置図.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="32"><rect width="100" height="32"/></svg>') });
+  await templateFrame.getByRole('img', { name: '配置図' }).evaluate(async img => { await img.decode(); });
   const unload = page.waitForEvent('dialog');
   await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
   const confirmation = await unload;
@@ -52,6 +82,18 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await confirmation.dismiss();
   assert.equal(await templateName.inputValue(), 'セミナーテンプレート');
   assert.equal(await description.inputValue(), '発表用の白紙テンプレート');
+  await settings.getByRole('button', { name: 'CLIで編集' }).click();
+  const templateGuide = page.getByRole('dialog', { name: 'CLIで編集', exact: true });
+  const templatePathCopy = templateGuide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true });
+  await templatePathCopy.click();
+  await templateGuide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
+  const templatePath = await page.evaluate(() => navigator.clipboard.readText());
+  assert.ok(templatePath.endsWith('.html'));
+  const cliHtml = (await readFile(templatePath, 'utf8')).replace('<div class="ttl"></div>', '<div class="ttl">CLIで変更</div>');
+  await writeFile(templatePath, cliHtml);
+  await templateGuide.getByRole('button', { name: '閉じる' }).click();
+  await settings.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
+  await templateFrame.getByText('CLIで変更').waitFor();
   await saveTemplate.click();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   const kit = join(directory, 'template-assets');
