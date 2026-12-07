@@ -174,8 +174,10 @@
           <label for="template-description">説明</label>
           <textarea id="template-description" maxlength="180" rows="2" required></textarea>
         </section>
+        <div id="template-layout-warning" role="status" aria-label="ページの確認事項"></div>
         <section id="template-theme" class="template-settings-group" aria-labelledby="template-theme-title" hidden>
           <h2 id="template-theme-title">色・書式</h2>
+          <p id="template-layout-compatibility" class="note" hidden>HTMLで共通のCSS変数を参照している部分に、書式が反映されます。</p>
           <div class="template-theme-fields">
             <label>背景<input data-template-theme="background" type="color"></label>
             <label>文字<input data-template-theme="text" type="color"></label>
@@ -202,14 +204,76 @@
             </label>
           </div>
         </section>
+        <section id="template-common-parts" class="template-settings-group" aria-labelledby="template-common-title" hidden>
+          <div class="common-heading">
+            <h2 id="template-common-title">共通パーツ</h2>
+            <select id="template-common-scope" aria-label="設定の適用先">
+              <option value="all">資料全体</option><option value="cover">表紙</option><option value="section">章扉</option>
+              <option value="body">本文</option><option value="page">このページ</option>
+            </select>
+          </div>
+          <details name="template-common" data-common-panel="number">
+            <summary>ページ番号<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+            <div class="common-fields">
+              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="ページ番号を表示" data-common-group="number" data-common-key="enabled"></label>
+              <div class="common-fields" id="template-number-policy" hidden>
+                <label class="common-row"><span>開始番号</span><input type="number" min="0" max="999" data-common-group="number" data-common-key="start"></label>
+                <label class="common-row common-switch"><span>表紙も数える</span><input type="checkbox" role="switch" data-common-group="number" data-common-key="countCover"></label>
+                <label class="common-row common-switch"><span>章扉も数える</span><input type="checkbox" role="switch" data-common-group="number" data-common-key="countSection"></label>
+              </div>
+              <button class="ib common-reset" type="button" data-common-reset="number" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
+            </div>
+          </details>
+          <details name="template-common" data-common-panel="logo">
+            <summary>ロゴ・マーク<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+            <div class="common-fields">
+              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="ロゴを表示" data-common-group="logo" data-common-key="enabled"></label>
+              <label class="button quiet file-button action-link common-file"><span class="icon icon-folder-open" aria-hidden="true"></span><span>画像を選ぶ</span><input id="template-logo-file" type="file" aria-label="ロゴ画像を選ぶ" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
+              <div class="common-fields" id="template-logo-options" hidden>
+                <label class="common-row"><span>位置</span><select aria-label="ロゴの位置" data-common-group="logo" data-common-key="position">
+                  <option value="top-right">右上</option><option value="top-left">左上</option><option value="bottom-right">右下</option><option value="bottom-left">左下</option>
+                </select></label>
+                <label class="template-range common-range" for="template-logo-width"><span id="template-logo-width-label">幅</span><input id="template-logo-width" type="range" aria-labelledby="template-logo-width-label" min="24" max="280" data-common-group="logo" data-common-key="width"><output aria-hidden="true"></output></label>
+              </div>
+              <button class="ib common-reset" type="button" data-common-reset="logo" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
+            </div>
+          </details>
+          <details name="template-common" data-common-panel="bar">
+            <summary>下帯<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+            <div class="common-fields">
+              <label class="common-row"><span>種類</span><select aria-label="下帯の種類" data-common-group="bar" data-common-key="kind">
+                <option value="none">なし</option><option value="line">線</option><option value="band">帯</option>
+              </select></label>
+              <label class="template-range common-range" id="template-bar-options" for="template-bar-size" hidden><span id="template-bar-size-label">太さ</span><input id="template-bar-size" type="range" aria-labelledby="template-bar-size-label" min="1" max="36" data-common-group="bar" data-common-key="size"><output aria-hidden="true"></output></label>
+              <button class="ib common-reset" type="button" data-common-reset="bar" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
+            </div>
+          </details>
+          <details name="template-common" data-common-panel="footer">
+            <summary>フッター文字<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+            <div class="common-fields">
+              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="フッター文字を表示" data-common-group="footer" data-common-key="enabled"></label>
+              <input id="template-footer-text" type="text" maxlength="160" aria-label="フッターの文言" placeholder="フッターの文言" data-common-group="footer" data-common-key="text" hidden>
+              <button class="ib common-reset" type="button" data-common-reset="footer" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
+            </div>
+          </details>
+        </section>
         <section id="template-insert-panel" class="template-settings-group" aria-labelledby="template-insert-label" hidden>
           <h2 id="template-insert-label">部品</h2>
           <div class="template-insert">
             <select id="template-part" aria-label="追加する部品">
-              <option value="text">テキスト</option><option value="list">箇条書き</option><option value="columns">2カラム</option><option value="metric">指標</option><option value="flow">手順</option><option value="table">表</option><option value="chart">棒グラフ</option><option value="image-file">画像を挿入</option><option value="image">画像枠</option><option value="quote">引用</option><option value="note">注記・出典</option>
+              <option value="text">テキスト</option><option value="list">箇条書き</option><option value="columns">2カラム</option><option value="metric">指標</option><option value="flow">手順</option><option value="table">表</option><option value="chart">棒グラフ</option><option value="image-file">画像を挿入</option><option value="image">画像枠</option><option value="icon">アイコン</option><option value="quote">引用</option><option value="note">注記・出典</option>
             </select>
             <input id="template-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif" hidden>
             <button id="add-template-part" class="ib" type="button" aria-label="部品を追加" title="部品を追加"><span class="icon icon-plus" aria-hidden="true"></span></button>
+          </div>
+          <label id="template-icon-choice" hidden>アイコンを選ぶ<select id="template-icon">
+            <option value="circle-check">チェック</option><option value="info">情報</option><option value="triangle-alert">注意</option>
+            <option value="users">チーム</option><option value="target">目標</option><option value="lightbulb">アイデア</option><option value="clock">時間</option>
+          </select></label>
+          <div id="template-placement" hidden>
+            <label for="template-movable-part">移動する部品</label><select id="template-movable-part"></select>
+            <label for="template-slot">配置先</label><select id="template-slot"></select>
+            <button type="button" class="btn" id="move-template-part">移動</button>
           </div>
         </section>
         <div id="template-asset-controls" class="template-library-actions">

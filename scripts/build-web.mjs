@@ -13,11 +13,11 @@ async function files(directory) {
 }
 
 const boardIcons = [
-  'arrow-left', 'arrow-right', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'copy',
-  'download', 'file-pen-line', 'folder-open', 'folder-plus', 'grip-vertical', 'layout-grid',
+  'arrow-left', 'arrow-right', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'circle-check', 'clock', 'copy',
+  'download', 'file-pen-line', 'folder-open', 'folder-plus', 'grip-vertical', 'info', 'layout-grid', 'lightbulb',
   'maximize-2', 'minimize-2', 'minus', 'panel-right-close',
   'panel-right-open', 'plus', 'presentation', 'redo-2', 'refresh-cw', 'save', 'settings', 'square', 'terminal',
-  'trash-2', 'undo-2', 'x',
+  'target', 'trash-2', 'triangle-alert', 'undo-2', 'users', 'x',
 ];
 
 async function buildBoardAssets() {

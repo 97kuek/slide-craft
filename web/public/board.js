@@ -1,4 +1,6 @@
+import { percentage, syncChart } from './chart-values.js';
 import { applyPageAction, editableText, namedPageLayouts, previewFrame, slideFields } from './document.js';
+import { syncSlideChrome } from './slide-chrome.js';
 
 const $ = id => document.getElementById(id);
 const memo = slide => slide.classList.contains('memo-page');
@@ -32,7 +34,7 @@ function preferences() {
   }
 }
 
-export function createBoard({ getDeck, beforeChange, onChange, replaySaved, inform, saveShortcut }) {
+export function createBoard({ getDeck, beforeChange, onChange, replaySaved, inform, saveShortcut, onSelection, onPreview }) {
   const ui = preferences();
   const cards = $('slides');
   const stage = $('stage');
@@ -184,7 +186,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     // The parent edits the preview DOM. Uploaded script execution stays disabled.
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.referrerPolicy = 'no-referrer';
-    frame.loading = 'lazy';
+    frame.loading = getDeck().author ? 'eager' : 'lazy';
     frame.addEventListener('load', () => setupFrame(frame, card));
     viewport.append(frame);
     viewport.addEventListener('click', () => choose(position()));
@@ -293,7 +295,14 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     const slide = active?.slides[index];
     if (!slide || active.blocked) return;
     const field = slideFields(slide).find(item => item.id === id);
-    if (!field || active.undoing || field.read() === value.trim()) return;
+    if (!field || active.undoing) return;
+    const chart = field.element.closest('[data-sc-chart]');
+    if (field.element.matches('[data-sc-number]')) {
+      const result = percentage(value);
+      if (result === undefined) return;
+      value = result === null ? '—' : String(result);
+    }
+    if (field.read() === value.trim()) return;
     const time = performance.now();
     if (lastText?.slide !== slide || time - lastText.time > 600) {
       if (active.id && lastText?.slide !== slide) beforeChange();
@@ -311,12 +320,22 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     }
     const visible = frameField(card?.querySelector('iframe'), id);
     if (visible && visible !== source) setFrameField(visible, id, value);
+    if (chart) {
+      syncChart(chart);
+      const previewChart = visible?.closest('[data-sc-chart]');
+      if (previewChart) syncChart(previewChart);
+    }
     onChange();
   }
 
   function updateFrameNumber(card) {
-    const body = card.querySelector('iframe')?.contentDocument?.querySelector('.deck');
-    body?.style.setProperty('counter-reset', 'pg ' + card.dataset.pageOffset, 'important');
+    const view = card.querySelector('iframe')?.contentDocument;
+    view?.querySelector('.deck')?.style.setProperty('counter-reset', 'pg ' + card.dataset.pageOffset, 'important');
+    const target = view?.querySelector('.sc-common-number');
+    if (!target) return;
+    const slide = getDeck().slides[Number(card.dataset.index)];
+    const number = slide?.querySelector(':scope > .sc-common-number');
+    if (number && target.textContent !== number.textContent) target.textContent = number.textContent;
   }
 
   function setupFrame(frame, card) {
@@ -332,14 +351,36 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       if (event.key === 'Tab') delete doc.documentElement.dataset.pointer;
     }, true);
     doc.addEventListener('focusin', () => choose(position()));
+    const activeSlide = getDeck()?.slides[position()];
+    const live = new Map(activeSlide ? slideFields(activeSlide).map(field => [field.id, field]) : []);
     for (const field of doc.querySelectorAll('[data-storyboard-field]')) {
       const id = field.dataset.storyboardField;
+      const value = live.get(id)?.read();
+      if (value !== undefined && readFrameField(field, id).trim() !== value) setFrameField(field, id, value);
       if (field.matches('svg text,svg tspan')) {
         field.addEventListener('click', () => editSvg(field, position, id));
         continue;
       }
       field.contentEditable = 'plaintext-only';
       field.spellcheck = false;
+      if (field.matches('[data-sc-number]')) {
+        field.setAttribute('role', 'textbox');
+        field.setAttribute('aria-label', '割合（0〜100%）');
+        field.title = '割合を編集（0〜100%）';
+        let originalValue;
+        field.addEventListener('focus', () => { originalValue = live.get(id)?.read(); });
+        field.addEventListener('blur', () => {
+          if (percentage(field.textContent) === undefined) {
+            updateField(position(), id, originalValue || '—', field);
+            inform('割合は0〜100の数値で入力してください。');
+          }
+          field.textContent = live.get(id)?.read() || '—';
+          syncChart(field.closest('[data-sc-chart]'));
+        });
+        field.addEventListener('keydown', event => {
+          if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); field.blur(); }
+        });
+      }
       field.querySelectorAll('.sec').forEach(label => { label.contentEditable = 'false'; });
       field.addEventListener('input', () => updateField(position(), id, readFrameField(field, id), field));
       field.addEventListener('keydown', event => {
@@ -353,6 +394,10 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       });
     }
     doc.addEventListener('keydown', keyNavigation);
+    if (getDeck()?.author && onPreview) {
+      onPreview(position());
+      doc.fonts.ready.then(() => { if (frame.contentDocument === doc) onPreview(position()); });
+    }
   }
 
   function editSvg(field, position, id) {
@@ -499,6 +544,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     $('previous').disabled = current === 0;
     $('next').disabled = current >= length - 1;
     $('page-number').textContent = (current + 1) + ' / ' + length;
+    onSelection?.();
   }
 
   function choose(index, scroll = false) {
@@ -565,6 +611,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       const inserted = action === 'add' || action === 'duplicate';
       remember(inserted ? { slide: active.slides[current], selected: entry.selected } : entry);
     }
+    syncSlideChrome(active.document, active.slides);
     const revision = active.change + 1;
     onChange({ immediate: true });
     render({ motion: true, onlyNew: true });
@@ -607,6 +654,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       }
     }
     current = selected;
+    syncSlideChrome(active.document, active.slides);
     onChange();
     render({ motion: true, onlyNew: type !== 'text' });
   }
@@ -627,7 +675,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       event.preventDefault();
       return;
     }
-    const editable = event.target.closest?.('[contenteditable], input, textarea');
+    const editable = event.target.closest?.('[contenteditable], input, textarea, select');
     if (zoomed != null && event.key === 'Escape' && !editable) {
       const index = zoomed;
       unzoom();
@@ -730,7 +778,12 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       clearHistory();
       render();
     },
+    goToPage(index) {
+      choose(index, true);
+      findCard(index)?.querySelector('.selector').focus({ preventScroll: true });
+    },
     currentIndex: () => current,
+    currentPreview: () => findCard(current)?.querySelector('iframe')?.contentDocument,
     editCurrentSlide(edit) {
       const active = getDeck();
       const slide = active?.slides[current];
@@ -748,7 +801,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     refreshPreviews,
     updatePreviews(update) {
       for (const frame of cards.querySelectorAll('iframe[srcdoc]')) {
-        if (frame.contentDocument?.querySelector('section.slide')) update(frame.contentDocument);
+        if (frame.contentDocument?.querySelector('section.slide')) update(frame.contentDocument, Number(frame.closest('.slide-card').dataset.index));
       }
     },
   };

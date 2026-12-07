@@ -1,4 +1,5 @@
 import { createPage, openDocument, prepareTemplateSlides, repeatableSlide, serialize, slideFields } from './document.js';
+import { syncSlideChrome } from './slide-chrome.js';
 import { icon } from './board.js';
 
 const $ = id => document.getElementById(id);
@@ -27,6 +28,7 @@ function outlineDocument(starter, pages, title) {
     if (sample) sample.replaceWith(...newSlides);
     else slides.at(-1).after(...newSlides);
   }
+  syncSlideChrome(document, [...document.querySelectorAll('section.slide')].filter(slide => !slide.parentElement.closest('section.slide')));
   return serialize(document);
 }
 

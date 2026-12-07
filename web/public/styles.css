@@ -80,7 +80,7 @@ p{line-height:1.65;color:var(--sub)}
 @media(max-width:640px){.storyboard .home-bar .fl{order:1;width:100%;max-width:none}.storyboard .draft-row{gap:6px;padding-inline:10px}}
 .select-control{position:relative}
 .select-control select{appearance:none;font:inherit;width:100%;min-height:38px;border:1px solid var(--line);border-radius:6px;padding:6px 32px 6px 10px;background:var(--paper);color:var(--ink)}
-.select-control .icon{position:absolute;right:10px;top:50%;translate:0 -50%;color:var(--accent)}
+.select-control .icon{pointer-events:none;position:absolute;right:10px;top:50%;translate:0 -50%;color:var(--accent)}
 @supports (appearance:base-select) and selector(select::picker(select)){
   .select-control select,.select-control select::picker(select){appearance:base-select}
   .select-control select{padding-inline-end:12px;align-items:center;gap:8px;cursor:pointer}
@@ -236,7 +236,7 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .template-settings-group + .template-settings-group{border-top:1px solid var(--line);padding-top:12px}
 .template-settings-group h2{padding-bottom:4px}
 .template-settings-group label{font-size:.8rem;font-weight:650}
-.template-settings-group :is(input:not([type=color],[type=range],[type=radio]),textarea,select){box-sizing:border-box;width:100%;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}
+.template-settings-group :is(input:not([type=color],[type=range],[type=radio],[type=checkbox],[type=file]),textarea,select){box-sizing:border-box;width:100%;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}
 .template-settings-group textarea{resize:none}
 .template-theme-fields{display:grid;gap:7px}
 .template-theme-fields label{display:grid;grid-template-columns:minmax(80px,1fr) minmax(0,1.08fr);align-items:center;min-height:27px;gap:6px}
@@ -253,7 +253,14 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .template-range output{font-size:.78rem;font-weight:400;color:var(--sub);font-variant-numeric:tabular-nums}
 .template-range input{grid-column:1/-1;width:100%;min-width:0;margin:2px 0 3px;accent-color:var(--p);cursor:pointer}
 .template-insert{display:flex;align-items:center;gap:6px}
-.template-insert select{flex:1}
+.template-insert .select-control{flex:1;min-width:0}
+.template-settings-group .compact-select{display:block;min-width:0}
+.template-settings-group .compact-select select{min-height:28px;padding-inline:7px 26px;font-size:.8rem}
+.template-settings-group .compact-select .icon{right:7px;width:13px;height:13px}
+@supports (appearance:base-select) and selector(select::picker(select)){
+  .template-settings-group .compact-select select{padding-inline-end:7px}
+  .compact-select option{min-height:28px;padding:4px 6px;font-size:.81rem}
+}
 .template-insert button{flex:none}
 .template-code-drawer{flex:none;min-width:0;border-top:1px solid var(--line);background:#201c2e;color:#f3eefc}
 .template-code-drawer summary{display:flex;align-items:center;gap:7px;padding:6px 14px;cursor:pointer;font-size:.8rem}
@@ -263,3 +270,37 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .page-layout-options{display:flex;flex-wrap:wrap;gap:5px;padding:7px;background:var(--paper);border-top:1px solid var(--line)}
 .page-layout-options button{padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--canvas);color:var(--ink);font:inherit}
 .page-layout-options button:hover,.page-layout-options button:focus-visible{border-color:var(--accent);color:var(--accent)}
+
+.template-settings-group#template-common-parts{gap:0}
+#template-common-parts .common-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#template-common-parts .common-heading h2{padding:0;white-space:nowrap}
+#template-common-parts .compact-select{min-width:5.5rem;max-width:60%}
+#template-common-parts details + details{border-top:1px solid var(--line)}
+#template-common-parts summary{display:flex;align-items:center;gap:7px;min-height:33px;padding:2px 0;list-style:none;font-size:.82rem;font-weight:650;cursor:pointer}
+#template-common-parts summary::-webkit-details-marker{display:none}
+#template-common-parts summary .icon{width:13px;height:13px;flex:none;color:var(--sub)}
+#template-common-parts details[open] > summary .icon{rotate:180deg}
+.common-value{margin-inline-start:auto;color:var(--sub);font-size:.72rem;font-weight:400}
+.common-fields{display:grid;gap:5px}
+#template-common-parts details > .common-fields{padding:0 0 8px}
+#template-common-parts .common-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px;font-weight:500}
+#template-common-parts input[type=number]{width:4.2rem;padding:3px 5px;font-size:.8rem}
+#template-common-parts .common-switch{cursor:pointer}
+#template-common-parts .common-switch input{appearance:none;box-sizing:border-box;position:relative;flex:none;width:30px;height:17px;margin:0;border:1px solid var(--line);border-radius:12px;background:#e7e4ed;cursor:pointer}
+#template-common-parts .common-switch input::before{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#fff}
+#template-common-parts .common-switch input:checked{background:var(--accent);border-color:var(--accent)}
+#template-common-parts .common-switch input:checked::before{translate:13px}
+#template-common-parts .common-switch input:disabled{opacity:.55;cursor:default}
+#template-common-parts .common-file{justify-self:start;gap:5px;padding:3px 0;font-size:.8rem;font-weight:500}
+#template-common-parts .common-range{display:grid;grid-template-columns:4em minmax(0,1fr) 3em;align-items:center;gap:6px;min-height:26px;font-weight:500}
+#template-common-parts .common-range input{grid-column:auto;margin:0}
+#template-common-parts .common-range output{text-align:end;white-space:nowrap}
+#template-common-parts .common-reset{justify-self:end;height:24px;width:24px}
+#template-placement label,#template-icon-choice{display:block;margin-block:7px 4px}
+#move-template-part{margin-top:7px}
+#template-layout-warning:empty{display:none}
+#template-layout-warning:not(:empty){display:grid;gap:4px}
+#template-layout-warning button{padding:3px 0;text-align:left;color:var(--warn);background:transparent;border:0;cursor:pointer}
+#template-layout-warning button:hover{text-decoration:underline}
+#template-register #template-layout-warning{display:none}
+#slides .measure-template[hidden]{display:block!important;position:absolute!important;visibility:hidden;pointer-events:none}

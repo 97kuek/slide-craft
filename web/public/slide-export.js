@@ -23,7 +23,7 @@ function coordinates(box, origin) {
 function editableText(slide, view) {
   const origin = slide.getBoundingClientRect();
   const texts = [];
-  for (const element of slide.querySelectorAll('[data-storyboard-field], .pptx-import .text-block')) {
+  for (const element of slide.querySelectorAll('[data-storyboard-field], [data-slide-craft-chrome-text], .pptx-import .text-block')) {
     if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || element.childElementCount || !element.textContent.trim()) continue;
     const style = view.getComputedStyle(element);
     if (style.visibility !== 'visible' || style.writingMode !== 'horizontal-tb' || style.transform !== 'none' || style.opacity !== '1' || style.textShadow !== 'none') continue;

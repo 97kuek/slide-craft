@@ -53,23 +53,86 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
 
   const sampleCards = author.locator('#slides .slide-card');
   assert.deepEqual((await sampleCards.locator('.selector-title').allTextContents()).map(text => text.trim()),
-    ['表紙', '章扉', '本文', '比較表', '指標・グラフ', '手順・画像']);
+    ['表紙', '数値比較', '割合', '比較表', '前後比較', '手順']);
+  assert.match(await sampleCards.nth(0).locator('.selector').getAttribute('aria-label'), /定型質問への回答を自動化し/);
+  const report = [
+    '問い合わせは1年で1.5倍、担当者は3名のまま',
+    '担当者の時間の6割が、定型質問への回答に使われている',
+    '定型質問はAIが答え、個別の判断は担当者が担う',
+    '1か月後に再測定し、定型回答の時間が減ったか確かめる',
+    '1か月試し、結果を見て継続するか決める',
+  ];
   const preview = pageNumber => author.frameLocator('iframe[title="' + pageNumber + 'ページ目のプレビュー"]');
-  for (const [number, component] of [[1, '.cover'], [2, '.st'], [3, 'blockquote'], [4, 'table'], [5, 'meter'], [6, 'svg']]) {
+  for (const [number, component] of [[1, '.cover'], [2, '.st'], [3, '.mock-time-bar'], [4, 'table'], [5, 'meter'], [6, '.mock-steps']]) {
     await sampleCards.nth(number - 1).locator('.selector').click();
     await preview(number).locator(component).first().waitFor();
     assert.ok(await preview(number).locator('section.slide').evaluate(slide => slide.scrollHeight <= slide.clientHeight + 1));
+    if (number > 1) await preview(number).getByText(report[number - 2], { exact: true }).waitFor();
   }
+  for (const [number, selector, minFontSize] of [
+    [1, '.big', 64], [2, '.mock-fact-number', 58], [3, '.mock-time-legend strong', 60],
+    [4, '.mock-table td', 24], [5, '.mock-bars .sc-bar-row', 23], [6, '.mock-steps strong', 26],
+  ]) {
+    assert.ok(await preview(number).locator(selector).first().evaluate((node, size) =>
+      parseFloat(getComputedStyle(node).fontSize) >= size, minFontSize));
+  }
+  for (const [number, selector, minWidth, minHeight] of [
+    [3, '.mock-time-bar', 1120, 130], [4, '.mock-table', 1120, 240], [5, 'figure', 790, 215],
+  ]) {
+    const size = await preview(number).locator(selector).first().evaluate(node => {
+      const { width, height } = node.getBoundingClientRect();
+      return { width, height };
+    });
+    assert.ok(size.width >= minWidth && size.height >= minHeight, JSON.stringify({ number, ...size }));
+  }
+  assert.equal(await preview(5).locator('meter').count(), 2);
+  assert.equal(await preview(5).locator('meter').first().getAttribute('value'), '60');
+  await preview(5).locator('[data-sc-missing] .sc-pending').waitFor();
   await author.getByRole('button', { name: '1枚', exact: true }).click();
   assert.equal(await author.locator('.slide-card:visible').count(), 1);
   await author.getByRole('button', { name: '前のページ', exact: true }).click();
   assert.equal(await author.locator('#page-number').textContent(), '5 / 6');
+  const fontSize = author.getByRole('slider', { name: '文字サイズ', exact: true });
+  const padding = author.getByRole('slider', { name: '余白', exact: true });
+  await fontSize.fill('130');
+  await padding.fill('96');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await author.locator('#template-layout-warning button').count(), 0);
+  await fontSize.fill('100');
+  await padding.fill('64');
+  const accentField = author.getByLabel('アクセント', { exact: true });
+  await accentField.fill('#eeeeee');
+  const warning = author.locator('#template-layout-warning button').filter({ hasText: '3枚目' });
+  await warning.click();
+  assert.equal(await author.locator('#page-number').textContent(), '3 / 6');
+  await accentField.fill('#5636ad');
+  await warning.waitFor({ state: 'detached' });
+  await author.getByRole('button', { name: '次のページ', exact: true }).click();
+  await author.getByRole('button', { name: '次のページ', exact: true }).click();
+  const originalViewport = page.viewportSize();
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 600, height: 790 }]) {
+    await page.setViewportSize(viewport);
+    const fit = await author.evaluate(board => {
+      const stage = board.querySelector('#stage').getBoundingClientRect();
+      const frame = board.querySelector('.slide-card.cur .fr').getBoundingClientRect();
+      const nav = board.querySelector('#page-navigation').getBoundingClientRect();
+      return {
+        width: frame.width,
+        ratio: frame.width / frame.height,
+        fits: frame.top >= stage.top && frame.bottom <= nav.top && stage.bottom - nav.bottom < 20,
+      };
+    });
+    assert.ok(fit.fits);
+    assert.ok(Math.abs(fit.ratio - 16 / 9) < 0.02);
+    if (viewport.width > 1000) assert.ok(fit.width > 1100);
+  }
+  await page.setViewportSize(originalViewport);
   await author.getByRole('button', { name: '一覧', exact: true }).click();
   assert.equal(await author.locator('.slide-card:visible').count(), 6);
   await sampleCards.nth(3).getByRole('button', { name: /^ページを並べ替え/ }).press('ArrowUp');
   assert.match(await sampleCards.nth(2).locator('.selector-title').textContent(), /比較表/);
   await author.getByRole('button', { name: '編集を元に戻す', exact: true }).click();
-  assert.match(await sampleCards.nth(2).locator('.selector-title').textContent(), /本文/);
+  assert.match(await sampleCards.nth(2).locator('.selector-title').textContent(), /割合/);
 
   const authorLayout = await author.evaluate(screen => {
     const bounds = selector => screen.querySelector(selector).getBoundingClientRect();
@@ -83,8 +146,15 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   });
   assert.ok(authorLayout.fullPage && authorLayout.columns && authorLayout.htmlDocked);
   await author.locator('#template-code-drawer summary').click();
-  assert.match(await templateCode.inputValue(), /data-storyboard-layout="比較表"/);
-  await templateCode.fill((await templateCode.inputValue()).replace('概要を1ページで伝える', 'HTMLで更新'));
+  const initialHtml = await templateCode.inputValue();
+  assert.match(initialHtml, /data-storyboard-layout="比較表"/);
+  await templateCode.fill(initialHtml.replace('</head>', '<style>.mock-steps{width:1900px}</style></head>'));
+  const overflowWarning = author.locator('#template-layout-warning button').filter({ hasText: /6枚目.*はみ出し/ });
+  await overflowWarning.click();
+  assert.equal(await author.locator('.slide-card.cur').getAttribute('data-index'), '5');
+  await templateCode.fill(initialHtml);
+  await overflowWarning.waitFor({ state: 'detached' });
+  await templateCode.fill((await templateCode.inputValue()).replace('定型質問への回答にかかる時間', 'HTMLで更新'));
   await preview(3).getByText('HTMLで更新', { exact: true }).waitFor();
   await preview(3).locator('.ttl').fill('ボードで更新');
   assert.match(await templateCode.inputValue(), /ボードで更新/);
@@ -107,7 +177,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await preview(3).locator('meter').first().waitFor();
   await sampleCards.nth(2).getByRole('button', { name: 'この後ろにページを追加' }).click();
   await author.getByRole('group', { name: '追加するスライドの型' }).getByRole('button', { name: '表紙', exact: true }).click();
-  await preview(4).locator('.cover').getByText('調査結果の共有').waitFor();
+  await preview(4).locator('.cover').getByText('定型質問への回答を自動化し、1か月試す').waitFor();
   await sampleCards.nth(2).locator('.selector').click();
   assert.ok(await author.locator('.template-font-options label').evaluateAll(labels => labels.every(label => {
     const { left, right } = label.getBoundingClientRect();
@@ -194,11 +264,56 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.getByRole('button', { name: 'セミナーテンプレートで新規作成', exact: true }).click();
   await page.getByText('新しい資料.html', { exact: true }).waitFor();
   assert.equal(await page.locator('.slide-card').count(), 3);
+  const coverFromTemplate = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
+  await coverFromTemplate.getByText('新しい資料', { exact: true }).waitFor();
+  assert.equal(await coverFromTemplate.locator('.mock-title-flow').count(), 1);
+  const bodyFromTemplate = page.frameLocator('iframe[title="2ページ目のプレビュー"]');
+  await bodyFromTemplate.getByText('根拠の見出し', { exact: true }).waitFor();
+  const fraction = bodyFromTemplate.locator('.mock-time [data-sc-number]');
+  await fraction.fill('45');
+  await fraction.press('Enter');
+  async function assertFraction(expected) {
+    const band = bodyFromTemplate.getByRole('meter', { name: '項目名' });
+    await band.locator('.mock-time-fill').waitFor({ state: 'attached' });
+    assert.equal(await band.getAttribute('aria-valuetext'), expected + '%');
+    const width = await band.evaluate(node => node.firstElementChild.getBoundingClientRect().width / node.getBoundingClientRect().width);
+    assert.ok(Math.abs(width - expected / 100) < .001);
+  }
+  await assertFraction(45);
+  for (const value of ['0', '100', '45']) {
+    await fraction.fill(value);
+    await fraction.press('Enter');
+    await assertFraction(Number(value));
+  }
+  await fraction.fill('150');
+  await fraction.press('Enter');
+  assert.equal(await fraction.textContent(), '45');
+  await assertFraction(45);
   await page.locator('.slide-card').nth(1).getByRole('button', { name: 'この後ろにページを追加' }).click();
   const chooser = page.getByRole('group', { name: '追加するスライドの型' });
   await chooser.getByRole('button', { name: '比較表', exact: true }).click();
   const tablePage = page.frameLocator('iframe[title="3ページ目のプレビュー"]');
-  await tablePage.getByRole('table', { name: '候補案の比較' }).waitFor();
+  await tablePage.getByRole('table', { name: '比較のテーマ' }).waitFor();
+  assert.doesNotMatch(await tablePage.locator('section.slide').textContent(), /問い合わせ|定型質問|AIが自動回答/);
+  await page.locator('.slide-card').nth(2).getByRole('button', { name: 'この後ろにページを追加' }).click();
+  await chooser.getByRole('button', { name: '前後比較', exact: true }).click();
+  const chart = page.frameLocator('iframe[title="4ページ目のプレビュー"]').locator('.sc-bar-row').last();
+  await chart.locator('[data-sc-number]').fill('32.5');
+  await chart.locator('[data-sc-number]').press('Enter');
+  assert.equal(await chart.locator('meter').getAttribute('value'), '32.5');
+  assert.equal(await chart.locator('.sc-pending').isVisible(), false);
+  await page.locator('#save').click();
+  await page.getByText('マイ資料に保存済み', { exact: true }).waitFor();
+  await page.reload();
+  await assertFraction(45);
+  await chart.locator('meter').waitFor();
+  assert.equal(await chart.locator('meter').getAttribute('aria-valuetext'), '32.5%');
+  const [{ path: createdPath }] = await (await page.request.get(origin + '/api/decks')).json();
+  const generatedHtml = await readFile(createdPath, 'utf8');
+  assert.match(generatedHtml, /data-sc-number[^>]*>45</);
+  await writeFile(createdPath, generatedHtml.replace(/(data-sc-number[^>]*>)45</, (_, prefix) => prefix + '72<'));
+  await page.reload();
+  await assertFraction(72);
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#back').click();
   await settingsButton.waitFor();
@@ -475,4 +590,163 @@ test('an earlier import cannot replace a newer deck with unsaved edits', async t
   } finally {
     release.resolve();
   }
+});
+
+test('template common parts inherit, follow page order, and export with a CLI layout', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'slide-craft-chrome-'));
+  const server = await startLocalServer({ directory, port: 0, projectRoots: [] });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME, args: ['--no-sandbox'] });
+  t.after(async () => {
+    await browser.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.locator('#open-template-settings').click();
+  await page.locator('#new-template').click();
+  const editor = page.locator('#editor');
+  await editor.locator('#template-name').fill('共通パーツ検証');
+  await editor.locator('#template-description').fill('共通設定と配置枠の確認');
+  const cards = editor.locator('#slides .slide-card');
+  const frame = index => editor.frameLocator('iframe[title="' + index + 'ページ目のプレビュー"]');
+  const settings = editor.locator('#template-common-parts');
+  const scope = settings.getByLabel('設定の適用先');
+  assert.ok(await scope.evaluate(select => select.closest('.select-control').classList.contains('compact-select')));
+  if (await scope.evaluate(() => CSS.supports('appearance', 'base-select'))) {
+    await scope.click();
+    await page.waitForFunction(() => document.getElementById('template-common-scope').matches(':open'));
+    assert.equal(await scope.evaluate(select => getComputedStyle(select, '::picker(select)').appearance), 'base-select');
+    await page.keyboard.press('Escape');
+  }
+  const section = name => settings.locator('[data-common-panel="' + name + '"] > summary');
+  const numbering = settings.getByRole('switch', { name: 'ページ番号を表示' });
+  assert.equal(await settings.locator('details[open]').count(), 0);
+  await section('number').click();
+  assert.equal(await settings.getByLabel('開始番号').isVisible(), false);
+  await numbering.check();
+  const switchSize = await numbering.boundingBox();
+  assert.ok(switchSize.width <= 34 && switchSize.height <= 20);
+  await settings.getByLabel('開始番号').fill('7');
+  await settings.getByLabel('開始番号').blur();
+  await frame(3).locator('.sc-common-number').filter({ hasText: /^7$/ }).waitFor();
+  assert.equal(await frame(1).locator('.sc-common-number').count(), 0);
+  assert.equal(await frame(2).locator('.sc-common-number').count(), 0);
+  await settings.getByLabel('表紙も数える').check();
+  await frame(1).locator('.sc-common-number').filter({ hasText: /^7$/ }).waitFor();
+  await scope.selectOption('cover');
+  await numbering.uncheck();
+  await frame(1).locator('.sc-common-number').waitFor({ state: 'detached' });
+  await frame(3).locator('.sc-common-number').filter({ hasText: /^8$/ }).waitFor();
+  await scope.selectOption('all');
+
+  await section('logo').click();
+  assert.equal(await numbering.isVisible(), false);
+  assert.equal(await settings.getByLabel('ロゴの位置').isVisible(), false);
+  await settings.locator('#template-logo-file').setInputFiles({ name: '研究室.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="30"><rect width="80" height="30" fill="blue"/></svg>') });
+  await frame(3).getByRole('img', { name: '研究室', exact: true }).waitFor();
+  await scope.selectOption('cover');
+  await settings.getByLabel('ロゴの位置', { exact: true }).selectOption('bottom-right');
+  assert.equal(await frame(1).getByRole('img', { name: '研究室' }).getAttribute('data-position'), 'bottom-right');
+  assert.equal(await frame(3).getByRole('img', { name: '研究室' }).getAttribute('data-position'), 'top-right');
+
+  await scope.selectOption('all');
+  await section('bar').click();
+  assert.equal(await settings.getByRole('slider', { name: '太さ' }).isVisible(), false);
+  await settings.getByLabel('下帯の種類').selectOption('band');
+  await settings.getByRole('slider', { name: '太さ' }).waitFor();
+  assert.equal(await settings.locator('input[type=color]').count(), 0);
+  const accent = editor.getByLabel('アクセント', { exact: true });
+  for (const [hex, rgb] of [['#395ec4', 'rgb(57, 94, 196)'], ['#7947af', 'rgb(121, 71, 175)']]) {
+    await accent.fill(hex);
+    assert.equal(await frame(3).locator('.sc-common-bar').evaluate(bar => getComputedStyle(bar).backgroundColor), rgb);
+  }
+  await section('footer').click();
+  assert.equal(await settings.getByLabel('フッターの文言').isVisible(), false);
+  await settings.getByLabel('フッター文字を表示').check();
+  await settings.getByLabel('フッターの文言').fill('Research footer');
+  await frame(3).getByText('Research footer').waitFor();
+  await cards.nth(2).locator('.selector').click();
+  await scope.selectOption('page');
+  await settings.getByLabel('フッターの文言').fill('Body only');
+  await frame(3).getByText('Body only').waitFor();
+  await frame(4).getByText('Research footer').waitFor();
+  await settings.locator('[data-common-reset="footer"]').click();
+  await frame(3).getByText('Research footer').waitFor();
+
+  await cards.nth(3).getByRole('button', { name: /^ページを並べ替え/ }).press('ArrowUp');
+  await frame(3).getByRole('table', { name: '質問の種類と回答担当' }).waitFor();
+  assert.equal(await frame(3).locator('.sc-common-number').textContent(), '8');
+  assert.equal(await frame(4).locator('.sc-common-number').textContent(), '9');
+  await editor.getByRole('button', { name: '編集を元に戻す' }).click();
+  await frame(4).getByRole('table', { name: '質問の種類と回答担当' }).waitFor();
+
+  await cards.nth(4).locator('.selector').click();
+  await editor.getByLabel('移動する部品').selectOption({ label: '指標' });
+  await editor.getByLabel('配置先').selectOption({ label: '右' });
+  await editor.getByRole('button', { name: '移動', exact: true }).click();
+  await frame(5).locator('[data-slide-craft-slot="右"] .sc-metric').waitFor();
+  await editor.getByLabel('追加する部品').selectOption('icon');
+  await editor.getByLabel('アイコンを選ぶ').selectOption('lightbulb');
+  await editor.getByRole('button', { name: '部品を追加' }).click();
+  await frame(5).getByRole('img', { name: 'アイデア' }).evaluate(async img => img.decode());
+
+  const drawer = editor.locator('#template-code-drawer summary');
+  await drawer.click();
+  const html = editor.getByRole('textbox', { name: 'HTML', exact: true });
+  const css = '<style>.custom-cli-layout .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sc-space)}</style>';
+  await html.fill((await html.inputValue()).replace('</head>', css + '</head>')
+    .replace('class="slide mock-page" data-storyboard-layout="比較表"', 'class="slide mock-page custom-cli-layout" data-storyboard-layout="比較表"'));
+  await frame(4).locator('.custom-cli-layout').waitFor();
+  await drawer.click();
+  await editor.getByRole('slider', { name: '文字サイズ' }).fill('113');
+  await editor.getByRole('slider', { name: '余白' }).fill('72');
+  await frame(4).locator('.custom-cli-layout').evaluate(slide => {
+    if (getComputedStyle(slide).paddingTop !== '72px' || getComputedStyle(slide.querySelector('.body')).display !== 'grid') {
+      throw new Error('The CLI layout or its UI parameter was lost');
+    }
+  });
+
+  await editor.getByRole('button', { name: 'テンプレートを保存' }).click();
+  const library = page.locator('#template-settings');
+  await library.getByRole('button', { name: '共通パーツ検証で新規作成' }).click();
+  await frame(2).getByText('Research footer').waitFor();
+  assert.equal(await frame(2).locator('.sc-common-number').textContent(), '8');
+  async function download(name) {
+    await editor.getByRole('button', { name: '資料を書き出す' }).click();
+    const pending = page.waitForEvent('download');
+    await editor.getByRole('button', { name, exact: true }).click();
+    return (await pending).path();
+  }
+  const exported = await readFile(await download('HTML'), 'utf8');
+  assert.match(exported, /sc-common-footer[^>]+>Research footer</);
+  assert.match(exported, /sc-common-number[^>]+>8</);
+  assert.match(exported, /sc-common-bar[^>]+background-color/);
+  const { PDFDocument, PDFName } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(await readFile(await download('PDF')));
+  assert.equal(pdf.getPageCount(), 2);
+  const images = pdf.context.enumerateIndirectObjects().map(([, object]) => object)
+    .filter(object => object.dict?.get(PDFName.of('Subtype'))?.toString() === '/Image');
+  assert.ok(images.length >= 2);
+  const source = Buffer.from(images.at(-1).getContents()).toString('base64');
+  const color = await page.evaluate(async source => {
+    const image = new Image();
+    image.src = 'data:image/jpeg;base64,' + source;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(image.width / 2, image.height - 2, 1, 1).data].slice(0, 3);
+  }, source);
+  assert.ok(color.every((value, index) => Math.abs(value - [121, 71, 175][index]) < 35), String(color));
+  const { execFileSync } = await import('node:child_process');
+  const pptx = await download('PowerPoint (.pptx)');
+  const slideXml = execFileSync('unzip', ['-p', pptx, 'ppt/slides/slide2.xml'], { encoding: 'utf8' });
+  assert.match(slideXml, /<a:t>Research footer<\/a:t>/);
+  assert.match(slideXml, /<a:t>8<\/a:t>/);
 });

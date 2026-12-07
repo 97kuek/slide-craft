@@ -1,7 +1,9 @@
+import { pageIssues } from './template-checks.js';
 import { icon } from './board.js';
 import { openDocument, prepareTemplateSlides, serialize } from './document.js';
 import { createResources, dataUrl } from './resources.js';
 import { insertTemplatePart, starterTemplate } from './template-components.js';
+import { commonPartValues, hasCommonOverride, pruneCommonPartAssets, refreshChromeFrame, setCommonPart, syncSlideChrome } from './slide-chrome.js';
 import { readTemplateTheme, setTemplateTheme } from './template-theme.js';
 
 const $ = id => document.getElementById(id);
@@ -19,6 +21,12 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   const heading = $('template-settings-title');
   const close = $('close-template-settings');
   const form = $('template-form');
+  for (const select of form.querySelectorAll('select')) {
+    const control = document.createElement('span');
+    control.className = 'select-control compact-select';
+    select.before(control);
+    control.append(select, icon('chevron-down'));
+  }
   const registration = $('template-register');
   const inspector = $('template-inspector');
   const library = $('template-library');
@@ -31,7 +39,19 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   const part = $('template-part');
   const imagePicker = $('template-image');
   const addPart = $('add-template-part');
+  const iconChoice = $('template-icon');
+  const placement = $('template-placement');
+  const movablePart = $('template-movable-part');
+  const slot = $('template-slot');
+  const movePart = $('move-template-part');
+  const layoutWarning = $('template-layout-warning');
   const themeFields = [...form.querySelectorAll('[data-template-theme]')];
+  const commonScope = $('template-common-scope');
+  const commonFields = [...form.querySelectorAll('[data-common-key]')];
+  const commonReset = [...form.querySelectorAll('[data-common-reset]')];
+  const commonIndicators = Object.fromEntries([...form.querySelectorAll('[data-common-panel]')]
+    .map(panel => [panel.dataset.commonPanel, panel.querySelector('.common-value')]));
+  const logoFile = $('template-logo-file');
   const fields = [$('template-name'), $('template-description'), code];
   const controls = [...form.querySelectorAll('button'), close, $('new-template'), $('template-file'),
     $('register-template'), assetPicker, imagePicker];
@@ -46,6 +66,7 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   let draft = null;
   let htmlTimer;
   let pendingHtml = false;
+  const selectedSlide = () => draft?.slides[board.currentIndex()];
 
   function isDirty() {
     if (stage === 'list' || !baseline) return false;
@@ -58,8 +79,10 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     const blocked = busy || pendingHtml;
     draft.blocked = blocked;
     $('stage').inert = blocked;
-    addPart.disabled = part.disabled = blocked || !draft.slides.length;
-    for (const field of themeFields) field.disabled = blocked || !draft.slides.length;
+    addPart.disabled = part.disabled = movePart.disabled = blocked || !draft.slides.length;
+    for (const field of [...themeFields, ...commonFields, commonScope, logoFile, ...commonReset]) {
+      field.disabled = blocked || !draft.slides.length;
+    }
     updateAuthor({
       name: fields[0].value.trim() || 'テンプレートを作成',
       status: busy ? '保存中…' : isDirty() ? '未保存の変更' : current ? '保存済み' : '',
@@ -97,7 +120,7 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     registration.hidden = !registering;
     library.hidden = registering;
     form.hidden = !author && !registering;
-    $('template-theme').hidden = !author;
+    $('template-theme').hidden = $('template-common-parts').hidden = !author;
     $('template-insert-panel').hidden = !author;
     heading.textContent = registering ? 'テンプレートHTMLを登録' : 'テンプレート設定';
     close.title = registering ? 'テンプレート設定へ戻る' : 'マイ資料へ戻る';
@@ -113,14 +136,16 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     const assets = templateResources();
     draft = { ...parsed, ...assets, change: 0, author: true };
     pendingHtml = false;
+    $('template-layout-compatibility').hidden = Boolean(draft.document.head.querySelector('meta[name="slide-craft-layout"][content="variables-v1"]'));
     const values = readTemplateTheme(draft.document);
     for (const field of themeFields) {
       const value = values[field.dataset.templateTheme];
       if (field.type === 'radio') field.checked = field.value === value;
-      else field.value = value;
+      else if (field.value !== String(value)) field.value = value;
       if (field.type === 'range') updateRange(field);
     }
     showAuthor(draft, selection);
+    refreshSelection();
     refreshState();
   }
 
@@ -130,6 +155,7 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     current = record.id ? record : null;
     sourceName = importedName;
     sourceFiles = [];
+    commonScope.value = 'all';
     assetName.textContent = '';
     editStatus.textContent = '';
     $('delete-template').hidden = !current;
@@ -269,6 +295,7 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   function syncDraft() {
     draft.change++;
     code.value = serialize(draft.document);
+    checkLayout();
     refreshState();
   }
 
@@ -291,7 +318,7 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   function updateRange(field) {
     const unit = field.dataset.templateTheme === 'textSize' ? '%' : ' px';
     const value = field.value + unit;
-    field.labels[0].querySelector('output').value = value;
+    field.closest('label').querySelector('output').value = value;
     field.setAttribute('aria-valuetext', value);
   }
 
@@ -299,25 +326,169 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     field.addEventListener(field.type === 'radio' ? 'change' : 'input', () => {
       const style = setTemplateTheme(draft.document, { [field.dataset.templateTheme]: field.value });
       if (field.type === 'range') updateRange(field);
+      syncSlideChrome(draft.document, draft.slides);
       syncDraft();
       if (field.type === 'radio') {
         board.refreshPreviews();
       } else {
-        board.updatePreviews(document => {
+        board.updatePreviews((document, index) => {
           const previous = document.head.querySelector('style[data-slide-craft-theme]');
           if (previous) previous.textContent = style.textContent;
           else document.head.append(style.cloneNode(true));
+          refreshChromeFrame(draft.document, draft.slides[index], document);
         });
       }
+      checkLayout();
     });
   }
+
+  let layoutFrame;
+  function checkLayout() {
+    cancelAnimationFrame(layoutFrame);
+    const target = draft;
+    layoutFrame = requestAnimationFrame(() => {
+      if (!target || target !== draft || stage !== 'author') return;
+      const results = [];
+      board.updatePreviews((document, index) => {
+        const slide = document.querySelector('section.slide');
+        const card = document.defaultView.frameElement.closest('.slide-card');
+        if (!card || !slide) return;
+        card.classList.toggle('measure-template', card.hidden);
+        try {
+          const issues = pageIssues(slide);
+          if (issues.length) results.push({ index, text: (index + 1) + '枚目　' + issues.join('・') });
+        } finally { card.classList.remove('measure-template'); }
+      });
+      const signature = JSON.stringify(results);
+      if (layoutWarning.dataset.results === signature) return;
+      layoutWarning.dataset.results = signature;
+      layoutWarning.replaceChildren(...results.map(({ index, text }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.addEventListener('click', () => board.goToPage(index));
+        return button;
+      }));
+    });
+  }
+
+  function refreshPlacement(slide) {
+    const slots = [...(slide?.querySelectorAll('[data-slide-craft-slot]') ?? [])];
+    const parts = [...(slide?.querySelectorAll('[data-slide-craft-part]') ?? [])];
+    placement.hidden = slots.length < 2 || !parts.length;
+    for (const [select, entries, key] of [[slot, slots, 'slideCraftSlot'], [movablePart, parts, 'slideCraftPart']]) {
+      const currentValue = select.value;
+      select.replaceChildren(...entries.map((node, index) => new Option(node.dataset[key], index)));
+      if (entries[Number(currentValue)]) select.value = currentValue || '0';
+    }
+  }
+
+  movePart.addEventListener('click', () => {
+    const slide = selectedSlide();
+    const node = slide?.querySelectorAll('[data-slide-craft-part]')[Number(movablePart.value)];
+    const target = slide?.querySelectorAll('[data-slide-craft-slot]')[Number(slot.value)];
+    if (!node || !target || node.parentElement === target || node.contains(target)) return;
+    board.editCurrentSlide(() => target.append(node));
+  });
+
+  function refreshSelection() {
+    if (!draft) return;
+    const scope = commonScope.value;
+    const slide = selectedSlide();
+    const values = commonPartValues(draft.document, scope, slide);
+    refreshPlacement(slide);
+    checkLayout();
+    $('template-number-policy').hidden = scope !== 'all' || !values.number.enabled;
+    $('template-logo-options').hidden = !values.logo.enabled || !values.logo.asset;
+    $('template-bar-options').hidden = values.bar.kind === 'none';
+    $('template-footer-text').hidden = !values.footer.enabled;
+    commonIndicators.number.textContent = values.number.enabled ? '表示中' : '';
+    commonIndicators.logo.textContent = values.logo.enabled && values.logo.asset ? '表示中' : '';
+    commonIndicators.bar.textContent = { line: '線', band: '帯' }[values.bar.kind] ?? '';
+    commonIndicators.footer.textContent = values.footer.enabled && values.footer.text ? '表示中' : '';
+    form.querySelector('[data-common-group="bar"][data-common-key="size"]').max = values.bar.kind === 'line' ? 8 : 36;
+    for (const field of commonFields) {
+      const value = values[field.dataset.commonGroup][field.dataset.commonKey];
+      if (field.type === 'checkbox') field.checked = value;
+      else if (field.value !== String(value)) field.value = value;
+      if (field.type === 'range') updateRange(field);
+    }
+    for (const button of commonReset) {
+      button.hidden = !hasCommonOverride(draft.document, scope, slide, button.dataset.commonReset);
+      button.title = scope === 'all' ? '初期設定に戻す' : '上位の設定に戻す';
+      button.setAttribute('aria-label', button.title);
+    }
+  }
+
+  function changeCommon(group, values, asset) {
+    if (!draft || draft.blocked) return;
+    setCommonPart(draft.document, commonScope.value, selectedSlide(), group, values, asset);
+    syncSlideChrome(draft.document, draft.slides);
+    syncDraft();
+    board.updatePreviews((document, index) => refreshChromeFrame(draft.document, draft.slides[index], document));
+    refreshSelection();
+  }
+
+  commonScope.addEventListener('change', refreshSelection);
+  for (const field of commonFields) {
+    const continuous = ['range', 'text', 'color'].includes(field.type);
+    field.addEventListener(continuous ? 'input' : 'change', () => {
+      if (field.type === 'number' && (!field.value || !field.validity.valid)) return;
+      const value = field.type === 'checkbox' ? field.checked :
+        ['number', 'range'].includes(field.type) ? Number(field.value) : field.value;
+      changeCommon(field.dataset.commonGroup, { [field.dataset.commonKey]: value });
+    });
+  }
+  for (const button of commonReset) {
+    button.addEventListener('click', () => {
+      changeCommon(button.dataset.commonReset, null);
+      button.closest('details').querySelector('summary').focus();
+    });
+  }
+  logoFile.addEventListener('change', async () => {
+    const [file] = logoFile.files;
+    logoFile.value = '';
+    if (!file) return;
+    const target = draft;
+    const scope = commonScope.value;
+    const slide = selectedSlide();
+    try {
+      if (!/^image\/(?:png|jpeg|svg\+xml|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
+        throw new Error('2 MB以下のPNG、JPEG、SVG、WebPを選んでください。');
+      }
+      const url = await dataUrl(file);
+      if (target === draft && scope === commonScope.value && (scope !== 'page' || slide === selectedSlide())) {
+        changeCommon('logo', { asset: crypto.randomUUID(), enabled: true }, { url, name: file.name.replace(/\.[^.]+$/, '') });
+      }
+    } catch (error) {
+      if (draft === target) editStatus.textContent = error.message;
+    }
+  });
 
   function add(kind, image) {
     board.editCurrentSlide((document, slide) => insertTemplatePart(document, slide, kind, image));
   }
-  addPart.addEventListener('click', () => {
-    if (part.value === 'image-file') imagePicker.click();
-    else add(part.value);
+  part.addEventListener('change', () => { $('template-icon-choice').hidden = part.value !== 'icon'; });
+  addPart.addEventListener('click', async () => {
+    if (part.value === 'image-file') {
+      imagePicker.click();
+      return;
+    }
+    if (part.value !== 'icon') {
+      add(part.value);
+      return;
+    }
+    const target = draft;
+    const slide = selectedSlide();
+    const icon = iconChoice.selectedOptions[0];
+    try {
+      const response = await fetch('/icons/' + encodeURIComponent(icon.value) + '.svg');
+      if (!response.ok) throw new Error('アイコンを読み込めませんでした。');
+      const image = await dataUrl(await response.blob());
+      if (draft === target && slide === selectedSlide()) add('icon', { url: image, name: icon.textContent });
+    } catch (error) {
+      if (draft === target) editStatus.textContent = error.message;
+    }
   });
   imagePicker.addEventListener('change', () => {
     const [file] = imagePicker.files;
@@ -337,7 +508,9 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
   async function saveTemplate() {
     const body = read();
     if (!current || current.html !== body.html || sourceFiles.length) {
-      const { document } = openDocument(body.html);
+      const { document, slides } = openDocument(body.html);
+      pruneCommonPartAssets(document);
+      syncSlideChrome(document, slides);
       const { resources, source } = templateResources();
       body.html = serialize(await resources.bundle(document, source, { keepTheme: true, strict: true }));
     }
@@ -404,6 +577,8 @@ export function setupTemplates({ api, onTemplates, openDeck, showTemplates, open
     editWithCli,
     reloadFromCli,
     syncDraft,
+    refreshSelection,
+    checkLayout,
     submit() { if (!busy && validateForm()) form.requestSubmit(); },
     async load() {
       const response = await fetch('/slide-kit/templates.json');

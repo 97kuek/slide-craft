@@ -216,6 +216,8 @@ const board = createBoard({
   beforeChange: () => { if (!templateBoard) flushEdits(); },
   onChange: options => templateBoard ? templateLibrary.syncDraft() : changed(options),
   replaySaved: replayDeck, inform, saveShortcut,
+  onSelection: () => { if (templateBoard) templateLibrary.refreshSelection(); },
+  onPreview: () => { if (templateBoard) templateLibrary.checkLayout(); },
 });
 
 function setBoardContext(template) {

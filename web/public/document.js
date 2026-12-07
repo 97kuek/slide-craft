@@ -1,3 +1,6 @@
+import { syncChart } from './chart-values.js';
+import { syncSlideChrome } from './slide-chrome.js';
+
 const maxHtmlSize = 12 * 1024 * 1024;
 export const outlineTitleClasses = ['ttl', 'big', 'tm', 'st'];
 const trackedText = new WeakSet();
@@ -19,6 +22,8 @@ export function openDocument(html, { direct = false } = {}) {
   if (!direct && !slides.every(section => section.parentElement === slides[0].parentElement)) {
     throw new Error('同じ親要素の中に section.slide が並んだHTMLを選んでください。');
   }
+  document.querySelectorAll('[data-sc-chart]').forEach(syncChart);
+  syncSlideChrome(document, slides);
   return { document, slides, anchor };
 }
 
@@ -63,7 +68,8 @@ export function slideFields(slide) {
   let number = 0;
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node.parentElement.closest('.pptx-equation, script, base, style, link, template, title, iframe, object, embed, form, input, video, audio, [ping], animate, set')) continue;
+    if (node.parentElement.closest('[data-slide-craft-generated], .pptx-equation, script, base, style, link, template, title, iframe, object, embed, form, input, video, audio, [ping], animate, set')) continue;
+    if (node.parentElement.closest('[data-sc-unit], .sc-pending, [data-sc-chart] meter')) continue;
     if (allocated.some(element => element.contains(node))) continue;
     number++;
     if (!node.textContent.trim() && !trackedText.has(node)) continue;
@@ -86,6 +92,7 @@ export function repeatableSlide(slides) {
 
 export function createPage(document, layout, { title = '', message = '', evidence = '' } = {}) {
   const page = layout?.cloneNode(true) ?? document.createElement('section');
+  delete page.dataset.slideCraftOverrides;
   if (!layout) {
     page.className = 'slide';
     page.innerHTML = '<div class="ttl"></div><div class="lead"></div><div class="body"><div class="sb-ph"></div></div><div class="foot"></div>';
@@ -122,7 +129,9 @@ export function rememberPageLayout(document, layout) {
   if (!layout || document.head.querySelector(pageLayout)) return;
   const template = document.createElement('template');
   template.setAttribute('data-slide-craft-page-layout', '');
-  template.content.append(createPage(document, layout));
+  const page = createPage(document, layout);
+  resetExample(page);
+  template.content.append(page);
   document.head.append(template);
 }
 
@@ -130,6 +139,15 @@ export function namedPageLayouts(document) {
   return [...document.head.querySelectorAll('template[data-slide-craft-layout]')]
     .map(template => ({ label: template.dataset.slideCraftLayout, slide: template.content.querySelector('section.slide') }))
     .filter(({ label, slide }) => label && slide);
+}
+
+function resetExample(slide) {
+  slide.querySelectorAll('[data-storyboard-example]').forEach(node => node.remove());
+  for (const field of slide.querySelectorAll('[data-storyboard-example-text]')) {
+    field.textContent = field.dataset.storyboardExampleText;
+    delete field.dataset.storyboardExampleText;
+  }
+  slide.querySelectorAll('[data-sc-chart]').forEach(syncChart);
 }
 
 export function prepareTemplateSlides(document, slides) {
@@ -150,8 +168,9 @@ export function prepareTemplateSlides(document, slides) {
       template.dataset.slideCraftLayout = label;
       const layout = slide === sample ? createPage(document, slide, { title: '新しいスライド' }) : slide.cloneNode(true);
       delete layout.dataset.storyboardLayout;
+      delete layout.dataset.slideCraftOverrides;
       layout.dataset.storyboardPageName = label;
-      if (slide === sample) layout.querySelectorAll('[data-storyboard-example]').forEach(example => example.remove());
+      resetExample(layout);
       template.content.append(layout);
       document.head.append(template);
       existing.add(label);
@@ -160,19 +179,25 @@ export function prepareTemplateSlides(document, slides) {
     if (slide !== defaultPage && slide !== cover) slide.remove();
   }
   if (sample && named.includes(sample)) {
-    sample.querySelectorAll('[data-storyboard-example]').forEach(example => example.remove());
+    resetExample(sample);
     for (const field of slideFields(sample)) {
       if (['title', 'message', 'placeholder'].includes(field.id)) field.write('');
     }
   }
   if (cover) {
+    resetExample(cover);
     for (const field of slideFields(cover)) {
       if (field.id === 'title') field.write('新しい資料');
       else if (field.id === 'message') field.write('');
     }
   }
   rememberPageLayout(document, sample);
-  return slides.filter(slide => slide.isConnected);
+  const remaining = slides.filter(slide => slide.isConnected);
+  for (const slide of remaining) {
+    if (slide !== cover && slide !== sample) resetExample(slide);
+  }
+  syncSlideChrome(document, remaining);
+  return remaining;
 }
 
 export function applyPageAction(deck, index, action, target) {

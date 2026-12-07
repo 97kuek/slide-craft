@@ -39,7 +39,13 @@ export function readTemplateTheme(document) {
 }
 
 export function setTemplateTheme(document, changes) {
-  const style = document.head.querySelector(themeSelector) ?? document.createElement('style');
+  const current = document.head.querySelector(themeSelector);
+  const style = current ?? document.createElement('style');
+  const legacyStarter = style.hasAttribute('data-slide-craft-old-starter') ||
+    (!document.head.querySelector('meta[name="slide-craft-layout"]') &&
+      [...document.head.querySelectorAll('style:not([data-slide-craft-theme])')].some(node =>
+        node.textContent.includes('.slide { box-sizing: border-box; width: 1280px; height: 720px; padding: 64px;') ||
+        node.textContent.includes('.slide{box-sizing:border-box;width:1280px;height:720px;padding:64px;background:#fff;color:#211d33;font:20px/1.45 system-ui,sans-serif}')));
   Object.assign(style.dataset, readTemplateTheme(document), changes);
   style.setAttribute('data-slide-craft-theme', '');
   document.head.append(style);
@@ -58,11 +64,19 @@ export function setTemplateTheme(document, changes) {
   const { padding, radius } = values;
   const gap = Math.round(18 + (padding - 64) / 3);
   style.textContent = `
-section.slide{--sc-accent:${values.accent};--sc-space:${gap}px;--sc-radius:${radius}px;--sc-heading-size:${titleSize}px;
-background-color:${values.background};color:${values.text};font-family:${fonts[values.font]};font-size:${bodySize}px;padding:${padding}px}
-section.slide :is(.ttl,.big,.st){font-size:${titleSize}px}
-section.slide .lead{font-size:${messageSize}px;margin-top:var(--sc-space)}
-section.slide .body{margin-top:var(--sc-space)}
+section.slide{
+  --sc-background:${values.background};--sc-text-color:${values.text};--sc-accent:${values.accent};
+  --sc-font:${fonts[values.font]};--sc-body-size:${bodySize}px;--sc-heading-size:${titleSize}px;
+  --sc-message-size:${messageSize}px;--sc-slide-padding:${padding}px;--sc-space:${gap}px;--sc-radius:${radius}px
+}
 `.trim();
+  if (legacyStarter) {
+    style.setAttribute('data-slide-craft-old-starter', '');
+    style.textContent += `
+section.slide{background-color:var(--sc-background);color:var(--sc-text-color);font-family:var(--sc-font);font-size:var(--sc-body-size);padding:var(--sc-slide-padding)}
+section.slide :is(.ttl,.big,.st){font-size:var(--sc-heading-size)}
+section.slide .lead{font-size:var(--sc-message-size);margin-top:var(--sc-space)}
+section.slide .body{margin-top:var(--sc-space)}`;
+  }
   return style;
 }
