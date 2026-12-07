@@ -604,6 +604,8 @@ function showCliCopied(button, copied) {
 
 function openCliGuide(path, projectRoot) {
   cliGuideVersion++;
+  $('cli-versions').hidden = true;
+  $('cli-versions').open = false;
   cliPath = path;
   for (const button of [copyCliCommand, copyCliPath]) {
     clearTimeout(copyTimers.get(button));
@@ -635,9 +637,48 @@ function openOutlineDeck(html, name, source) {
 const outline = setupOutline({
   api, getTemplates: () => templates, openDeck: openOutlineDeck, dateFormat: draftDate, inform, openCliGuide, onOpen: () => { openRequest++; },
 });
+async function openDeckCli() {
+  const active = deck;
+  if (!active) return;
+  if (!active.id) {
+    openCliGuide(active.path, active.projectRoot);
+    return;
+  }
+  if (active.dirty || active.saving) await saveDraft(active);
+  if (active !== deck || templateBoard) return;
+  const path = '/api/decks/' + active.id;
+  const history = await api(path + '/checkpoints', 'POST', {});
+  if (active !== deck || templateBoard || cliGuide.open) return;
+  openCliGuide(active.path, active.projectRoot);
+  const panel = $('cli-versions');
+  panel.hidden = false;
+  const list = panel.querySelector('ul');
+  list.replaceChildren();
+  for (const version of history.versions) {
+    const row = element('li');
+    const date = new Date(version.date).toLocaleString('ja-JP');
+    row.append(element('time', date));
+    if (version.revision === history.revision) row.append(element('small', '現在の版'));
+    else {
+      const restore = button('復元', async () => {
+        if (!window.confirm(date + ' の版に戻しますか？ 現在の版も保存されます。')) return;
+        restore.disabled = true;
+        try {
+          const restored = await api(path + '/restore', 'POST', { key: version.key, revision: history.revision });
+          cliGuide.close();
+          loadDeck(restored.html, restored.name, { ...restored, selection: board.currentIndex(), sourcePptx: active.sourcePptx });
+          inform('選択した版に戻しました。');
+        } catch (error) { $('cli-copy-error').textContent = error.message; }
+        finally { restore.disabled = false; }
+      }, 'quiet');
+      row.append(restore);
+    }
+    list.append(row);
+  }
+}
 $('cli-deck').addEventListener('click', () => {
   if (templateBoard) templateLibrary.editWithCli();
-  else if (deck) openCliGuide(deck.path, deck.projectRoot);
+  else report(openDeckCli);
 });
 $('close-cli-guide').addEventListener('click', () => cliGuide.close());
 async function copyCliText(button, text) {

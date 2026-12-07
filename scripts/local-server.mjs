@@ -1,3 +1,4 @@
+import { deckCheckpoints } from './deck-checkpoints.mjs';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -95,6 +96,14 @@ async function api(request, response, store, sources, history, path, search) {
     response.writeHead(200, { ...headers, 'content-type': 'text/plain; charset=utf-8' });
     return response.end(template.html);
   }
+  if (resource === 'decks' && id && path === '/api/decks/' + id + '/checkpoints') {
+    if (method === 'GET') return json(response, 200, await history.versions(id));
+    if (method === 'POST') return json(response, 200, await history.checkpoint(id));
+  }
+  if (resource === 'decks' && id && path === '/api/decks/' + id + '/restore' && method === 'POST') {
+    const body = await bodyOf(request, 2048);
+    return json(response, 200, await history.restore(id, body.revision, body.key));
+  }
   if (extra !== undefined && !historyAction) throw missing();
 
   if (resource === 'decks') {
@@ -173,7 +182,7 @@ export async function startLocalServer({
 } = {}) {
   const store = openLocalWorkspace(directory);
   const sources = createSourceFiles(directory, projectRoots);
-  const history = createDeckHistory(store, sources);
+  const history = createDeckHistory(store, sources, deckCheckpoints(directory));
   const staticFiles = resolve(assets);
   let timer;
   const server = createServer(async (request, response) => {

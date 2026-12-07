@@ -755,7 +755,7 @@ test('template common parts inherit, follow page order, and export with a CLI la
   assert.match(slideXml, /<a:t>8<\/a:t>/);
 });
 
-test('browser and file edits merge by page and an overlapping edit can be resolved', async t => {
+test('browser and file edits merge by page; an overlapping edit can be resolved and a CLI checkpoint survives restart', async t => {
   await build();
   const directory = await mkdtemp(join(tmpdir(), 'sc-concurrent-'));
   const project = join(directory, 'project');
@@ -779,7 +779,7 @@ test('browser and file edits merge by page and an overlapping edit can be resolv
   const cli = () => page.getByRole('button', { name: 'CLIで編集', exact: true }).click();
   await page.goto(url());
   await cli();
-  await page.locator('#cli-guide').waitFor();
+  await page.locator('#cli-versions').waitFor();
   await page.locator('#close-cli-guide').click();
   // Interleave a real filesystem write after the browser edit but before its PUT reaches the server.
   const changeFile = (from, to) => page.route('**/api/decks/file-*', async route => {
@@ -808,4 +808,13 @@ test('browser and file edits merge by page and an overlapping edit can be resolv
   await conflict.getByText('選んだ内容で保存').click();
   await page.getByText('元のHTMLに保存済み', { exact: true }).waitFor();
   assert.match(await readFile(file, 'utf8'), /ブラウザ側の2枚目[\s\S]*外部で変更した5枚目/);
+  await stop();
+  server = await startLocalServer({ directory, projectRoots: [project], port: 0 });
+  await page.goto(url());
+  await cli();
+  await page.locator('#cli-versions summary').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#cli-versions').getByRole('button', { name: '復元' }).click();
+  await page.getByText('選択した版に戻しました。').waitFor();
+  assert.equal(await readFile(file, 'utf8'), original);
 });

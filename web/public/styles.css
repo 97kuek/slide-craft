@@ -312,3 +312,6 @@ dialog[open]::backdrop{animation:fade 210ms ease-out both}
 .merge-list label{min-width:0;cursor:pointer}
 .merge-list pre{max-height:15rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f5fa;padding:.6rem}
 .merge-actions{display:flex;justify-content:flex-end;gap:.5rem}
+#cli-versions{margin-top:.75rem}
+#cli-versions ul{list-style:none;padding:0;max-height:12rem;overflow:auto}
+#cli-versions li{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.35rem 0}

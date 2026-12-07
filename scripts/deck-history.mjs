@@ -1,6 +1,6 @@
 import { maxDeckBytes, WorkspaceError } from './local-store.mjs';
 
-export function createDeckHistory(store, sources) {
+export function createDeckHistory(store, sources, checkpoints) {
   const records = new Map();
   let bytes = 0;
   const raw = deck => deck.sourceHtml ?? deck.html;
@@ -100,6 +100,22 @@ export function createDeckHistory(store, sources) {
 
   return {
     get: id => run(id, async () => withHistory(await get(id))),
+    versions: id => run(id, async () => {
+      const current = await get(id);
+      if (!current) throw new WorkspaceError(404, '資料が見つかりません。');
+      return { revision: current.revision, versions: checkpoints.list(id) };
+    }),
+    checkpoint: id => run(id, async () => {
+      const current = await get(id);
+      if (!current) throw new WorkspaceError(404, '資料が見つかりません。');
+      return { revision: current.revision, versions: checkpoints.capture(current) };
+    }),
+    restore: (id, revision, key) => run(id, async () => {
+      const current = await requireCurrent(id, revision);
+      const html = checkpoints.read(id, key);
+      checkpoints.capture(current);
+      return update(id, html, revision, true);
+    }),
     withHistory, clear,
     update: (id, html, revision, restore) => run(id, () => update(id, html, revision, restore)),
     undo: (id, revision) => run(id, () => replay(id, revision, 'undo')),
