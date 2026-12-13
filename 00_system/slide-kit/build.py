@@ -3,13 +3,16 @@
 
   python3 00_system/slide-kit/build.py new    <slides.html> [--client 会社名（敬称は自動）] [--title タイトル] [--layout cover|title] [--theme v2]
   python3 00_system/slide-kit/build.py check  <slides.html> [--client]
-  python3 00_system/slide-kit/build.py pdf    <slides.html> [out.pdf] [--keep]
+  python3 00_system/slide-kit/build.py pdf    <slides.html> [out.pdf] [--keep] [--draft]
   python3 00_system/slide-kit/build.py png    <slides.html|.pdf> [ページ 例: 3,5-6] [--r 60]
   python3 00_system/slide-kit/build.py bundle <slides.html> [out.html]
   python3 00_system/slide-kit/build.py merge  <out.pdf> <in1.pdf> <in2.pdf> ...
 
 new    : 共通 CSS への相対パスを入れた雛形を作る
 check  : はみ出し（フッター・右端・セル内）と表記（neoAI、中黒の列挙、先方版に社内用語）をテキストで報告する
+         作り方のルールのうち機械で判定できるもの（リード2行以内、本文16px以上、紫とグレー以外の色、
+         1ページに画像2枚以上、タイトルの句読点、資料の <style> による共通部品の上書き、仮の中身の残り）も見る
+         指摘があれば終了コード 1（中黒の列挙と仮の中身は参考なので 0）
          パスに「提出用」を含むか --client のとき先方版として社内用語も見る。社内メモ（.memo、「社内メモ」の文言）は常に指摘する
          他のお客様の社名（00_system/client-names/client_names.json、毎日更新）も常に指摘する
 社内メモ: 書くときは表紙より前に <section class="slide memo-page"> を1枚置き、そこにまとめる（画面だけに出る）
@@ -144,6 +147,12 @@ window.addEventListener('load', async () => {
     const limit = foot ? foot.getBoundingClientRect().top : sr.bottom;
     const name = el => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
     const lead = s.querySelector('.lead'), body = s.querySelector('.body');
+    if (getComputedStyle(s).position !== 'relative' && getComputedStyle(s).position !== 'absolute') issues.push('THEME_MISSING');
+    if (lead) {
+      const ls = getComputedStyle(lead), lh = parseFloat(ls.lineHeight) || parseFloat(ls.fontSize) * 1.45;
+      const lines = Math.round((lead.clientHeight - parseFloat(ls.paddingTop) - parseFloat(ls.paddingBottom)) / lh);
+      if (lines > 2) issues.push(`リードが ${lines} 行（2行以内に絞るかページを分ける）`);
+    }
     if (lead && body) {
       // 共通CSSは本文をリードの箱の下端から 18px 以上離す。style で top を指定してそれより詰まったら指摘する
       const d = lead.getBoundingClientRect().bottom - body.getBoundingClientRect().top;
@@ -174,6 +183,27 @@ window.addEventListener('load', async () => {
       const fs = parseFloat(getComputedStyle(el).fontSize), min = el.closest('table.t-sm, .chv, .small-ok') ? 15 : 16;
       if (fs < min && (!small || fs < small.fs)) small = {fs, t: el.innerText.trim().slice(0, 20)};
     });
+    // 色は紫とグレーだけ（白黒・灰色と紫の系統以外の色を探す。画像とロゴは対象外）
+    const hue = c => {
+      const m = c.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+      if (!m || (m[4] !== undefined && +m[4] < 0.15)) return null;
+      const [r, g, b] = [m[1], m[2], m[3]].map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+      if (mx - mn < 0.08 || l > 0.96 || l < 0.06) return null;
+      const d = mx - mn, h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    };
+    let odd = null;
+    s.querySelectorAll('*').forEach(el => {
+      if (odd || el.closest('img, .foot, .logo, .logos, .apps, [data-color-ok]') || el.tagName === 'IMG') return;
+      const cs = getComputedStyle(el), props = [cs.color, cs.backgroundColor];
+      if (parseFloat(cs.borderTopWidth) || parseFloat(cs.borderLeftWidth)) props.push(cs.borderTopColor, cs.borderLeftColor);
+      if (el instanceof SVGElement) props.push(cs.fill, cs.stroke);
+      for (const c of props) { const h = hue(c); if (h !== null && (h < 225 || h > 295)) { odd = {c, el}; break; } }
+    });
+    if (odd) issues.push(`紫とグレー以外の色 ${odd.c}（${name(odd.el)}）`);
+    // スクリーンショットは1ページ1枚（ロゴやアイコンは数えない）
+    const shots = [...s.querySelectorAll('.body img')].filter(im => !/\/logos?\/|\.svg(\?|$)|^data:image\/svg/.test(im.getAttribute('src') || '') && im.getBoundingClientRect().width > 160);
+    if (shots.length > 1) issues.push(`画像が ${shots.length} 枚（スクリーンショットは1ページ1枚）`);
     if (small) issues.push(`本文の文字が小さい ${small.fs}px「${small.t}」（本文は16px以上、行数の多い表は15px以上）`);
     out.push({n: i + 1, title, issues});
   });
@@ -251,13 +281,85 @@ def strip_memo(src: str, html: Path) -> str:
     return src
 
 
+SERVER_RE = re.compile(r'https?://(?:127\.0\.0\.1|localhost):47615(/[^"\'\s)]*)')
+
+
+def served_file(path: str) -> Path:
+    """手元の保存用サーバ（127.0.0.1:47615）が配る /slide-kit や /fonts を、このリポジトリのファイルに読み替える。"""
+    rel = path.split("?")[0].lstrip("/")
+    for root in (WS, WS / "dist"):
+        if (root / rel).is_file():
+            return root / rel
+    sys.exit(f"共通 CSS を手元で見つけられません：{path}（npm run build を実行してください）")
+
+
+def expand_css(css_path: Path, embed: bool) -> str:
+    """@import を展開し、url() を file:// か data: に直す。サーバの絶対パス（/fonts/…）も手元のファイルに読み替える。"""
+    css = css_path.read_text(encoding="utf-8")
+
+    def target(ref: str) -> Path:
+        return served_file(ref) if ref.startswith("/") else (css_path.parent / ref.split("?")[0]).resolve()
+
+    def imp(m):
+        ref = m.group(1)
+        return m.group(0) if ref.startswith(("http:", "https:")) else expand_css(target(ref), embed)
+
+    css = re.sub(r'@import\s+url\(\s*["\']?([^"\')]+)["\']?\s*\)\s*;', imp, css)
+
+    def repl(m):
+        ref = m.group(1).strip("'\" ")
+        if ref.startswith(("http:", "https:", "data:", "#")):
+            return m.group(0)
+        f = target(ref)
+        return f"url({data_uri(f) if embed else f.as_uri()})"
+
+    return re.sub(r"url\(([^)]+)\)", repl, css)
+
+
+def localize(src: str, embed: bool = False) -> str:
+    """ボード用のサーバを指す共通 CSS を、ヘッドレスの Chrome でも読めるよう手元のファイルから埋め込む。
+    file:// のページからはサーバの CSS を読めない（同じ配信元に限っている）ため、check と pdf が素の見た目で測ってしまうのを防ぐ。"""
+    def link(m):
+        u = SERVER_RE.search(m.group(1))
+        return "<style>\n" + expand_css(served_file(u.group(1)), embed) + "\n</style>" if u else m.group(0)
+
+    src = re.sub(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"[^>]*>', link, src)
+    return SERVER_RE.sub(lambda m: (data_uri(served_file(m.group(1))) if embed else served_file(m.group(1)).as_uri())
+                         if Path(m.group(1)).suffix.lower() in (".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp") else m.group(0), src)
+
+
+def page_titles(src: str):
+    for m in re.finditer(r'<div class="ttl">(.*?)</div>', src, re.S):
+        yield text_of(re.sub(r'<span class="sec">.*?</span>', "", m.group(1))).strip()
+
+
+def deck_style_overrides(src: str, base: Path = None):
+    """資料の <style> が、接頭辞（deck- / seg-）のないセレクタで共通の部品の見た目を変えている箇所。"""
+    common = set()
+    for href in re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', src):
+        u = SERVER_RE.search(href)
+        f = served_file(u.group(1)) if u else (base / href).resolve() if base and not href.startswith(("http:", "https:")) else None
+        if f and f.is_file():
+            css = re.sub(r"url\([^)]*\)", "", expand_css(f, False))
+            common |= set(re.findall(r"\.([A-Za-z][\w-]*)", css))
+    hits = []
+    for block in re.findall(r"<style[^>]*>(.*?)</style>", src, re.S):
+        block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+        for sel in re.findall(r"([^{}@]+)\{[^{}]*\}", block):
+            for one in sel.split(","):
+                classes = re.findall(r"\.([A-Za-z][\w-]*)", one)
+                if classes and not any(c.startswith(("deck-", "seg-")) for c in classes):
+                    hits += [c for c in classes if c in common]
+    return sorted(set(hits))
+
+
 def text_of(src: str) -> str:
     src = re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", src, flags=re.S)
     src = re.sub(r"<!--.*?-->", " ", src, flags=re.S)
     return htmllib.unescape(re.sub(r"<[^>]+>", " ", src))
 
 
-def lint(src: str, client: bool):
+def lint(src: str, client: bool, base: Path = None):
     txt = text_of(src)
     warns = []
     for pat, msg in [
@@ -275,6 +377,15 @@ def lint(src: str, client: bool):
     memo = len(MEMO_RE.findall(body)) + len(re.findall(r"社内メモ", text_of(MEMO_RE.sub("", body))))
     if memo:
         warns.append(f"社内メモが本文に {memo} か所：表紙より前のメモページ（section.slide.memo-page）にまとめる")
+    bad_titles = [t for t in page_titles(src) if re.search(r"[、。]", t)]
+    if bad_titles:
+        warns.append(f"タイトルに句読点：{'／'.join(bad_titles[:3])}（タイトルは句読点を使わない）")
+    over = deck_style_overrides(src, base)
+    if over:
+        warns.append(f"資料の <style> が共通の部品を上書き：.{'、.'.join(over[:6])}（資料用のクラスは deck- か seg- を付ける）")
+    ph = len(re.findall(r'class="[^"]*\bsb-ph\b', body))
+    if ph:
+        warns.append(f"仮の中身（.sb-ph）が {ph} か所に残っている（骨子のうちは問題なし。PDF化では止まる）")
     first = re.search(r'<section\b[^>]*class="([^"]*)"', src)
     if MEMO_PAGE_RE.search(src) and first and "memo-page" not in first.group(1):
         warns.append("メモページが先頭にない：表紙より前に置く")
@@ -290,7 +401,7 @@ def check(html: Path, client: bool):
     src = html.read_text(encoding="utf-8")
     client = client or "提出用" in str(html.resolve())
     tmp = html.with_name(f".~check_{html.name}")
-    tmp.write_text(src.replace("</body>", CHECK_JS + "\n</body>"), encoding="utf-8")
+    tmp.write_text(localize(src).replace("</body>", CHECK_JS + "\n</body>"), encoding="utf-8")
     try:
         dom = chrome("--dump-dom", tmp.resolve().as_uri(), capture=True)
     finally:
@@ -299,15 +410,19 @@ def check(html: Path, client: bool):
     if not m:
         sys.exit("チェック結果を取得できませんでした")
     slides = json.loads(htmllib.unescape(m.group(1)))
+    if any("THEME_MISSING" in s["issues"] for s in slides):
+        sys.exit("共通 CSS が読み込めていないため、レイアウトを測れません（<link> の href と npm run build を確かめる）")
     bad = [s for s in slides if s["issues"]]
     print(f"{len(slides)} 枚{'（先方版として確認）' if client else ''}：レイアウト {'問題なし' if not bad else f'{len(bad)} 枚に指摘'}")
     for s in bad:
         for i in s["issues"]:
             print(f"  p{s['n']} {s['title']}：{i}")
-    for w in lint(src, client):
+    warns = lint(src, client, html.parent)
+    for w in warns:
         print("  " + w)
     for o in other_clients(src, html):
         print(f"  他のお客様の社名：{o}" + ("（社内版）" if is_internal(html) else "（先方版では PDF 化で止まる。意図した事例なら allow-names）"))
+    return bool(bad) or any(not w.startswith(("中黒の列挙", "仮の中身")) for w in warns)
 
 
 # ---------- pdf / png / merge ----------
@@ -318,10 +433,13 @@ def base_name(stem: str) -> str:
     return re.sub(r"^\d{6}_?", "", stem)
 
 
-def to_pdf(html: Path, out: Path, keep: bool):
+def to_pdf(html: Path, out: Path, keep: bool, allow_ph: bool = False):
     # PDF ビューアに出るタイトルは <title> から付くので、書き出すときだけ HTML のファイル名（日時なし）に差し替える。
     # 相対パス（CSS・画像）が切れないよう、同じフォルダに一時ファイルを置いて印刷し、終わったら消す。
     src = strip_memo(html.read_text(encoding="utf-8"), html)
+    if not allow_ph and re.search(r'class="[^"]*\bsb-ph\b', src):
+        sys.exit("仮の中身（.sb-ph）が残っているため PDF にしません。骨子のまま出すときは --draft を付ける")
+    src = localize(src)
     title = f"<title>{htmllib.escape(html.stem)}</title>"
     src = re.sub(r"<title>.*?</title>", title, src, count=1, flags=re.S) if re.search(r"<title>", src) \
         else src.replace("</head>", title + "</head>", 1)
@@ -400,6 +518,7 @@ def inline_css(css_path: Path) -> str:
 def bundle(html: Path, out: Path):
     src = strip_memo(html.read_text(encoding="utf-8"), html)
     src = re.sub(r'<script[^>]*board-link\.js[^>]*></script>\n?', "", src)  # 「ボードで開く」は人に渡す HTML に入れない
+    src = localize(src, embed=True)
 
     def link_repl(m):
         href = m.group(1)
@@ -434,16 +553,17 @@ def main():
         new(Path(args[0]), client, title, layout, theme)
     elif mode == "check":
         client = flag(args, "--client")
-        check(Path(args[0]), client)
+        sys.exit(1 if check(Path(args[0]), client) else 0)
     elif mode == "pdf":
         keep = flag(args, "--keep")
+        draft = flag(args, "--draft")
         html = Path(args[0])
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
         out = Path(args[1]) if len(args) > 1 else html.with_name(f"{html.stem}_{stamp}.pdf")
         if base_name(out.stem) != base_name(html.stem):
             sys.exit(f"PDF の名前が HTML と一致しません（日付を除いて比較）\n  HTML: {html.name}\n  PDF : {out.name}\n"
                      "名前を変えたいときは HTML のファイル名を変えてから PDF 化してください")
-        to_pdf(html, out, keep)
+        to_pdf(html, out, keep, draft)
     elif mode == "png":
         res = int(opt(args, "--r", "60"))
         to_png(Path(args[0]), args[1] if len(args) > 1 else "1", res)

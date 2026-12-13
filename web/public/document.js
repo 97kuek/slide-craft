@@ -1,5 +1,6 @@
 import { syncChart } from './chart-values.js';
 import { syncSlideChrome } from './slide-chrome.js';
+import { markPaths } from './notes.js';
 
 const maxHtmlSize = 12 * 1024 * 1024;
 export const outlineTitleClasses = ['ttl', 'big', 'tm', 'st'];
@@ -209,7 +210,6 @@ export function applyPageAction(deck, index, action, target) {
       blank.dataset.storyboardPageName = blank.dataset.storyboardLayout;
       delete blank.dataset.storyboardLayout;
     }
-    if (deck.legacy) blank.dataset.legacyId = crypto.randomUUID();
     if (slide) slide.after(blank);
     else deck.anchor.before(blank);
     const position = slide ? index + 1 : 0;
@@ -218,10 +218,6 @@ export function applyPageAction(deck, index, action, target) {
   }
   if (action === 'duplicate') {
     const copy = slide.cloneNode(true);
-    if (copy.dataset.legacyId) {
-      copy.dataset.legacyOrigin = copy.dataset.legacyId;
-      copy.dataset.legacyId = crypto.randomUUID();
-    }
     slide.after(copy);
     deck.slides.splice(index + 1, 0, copy);
     return index + 1;
@@ -251,27 +247,43 @@ export function serialize(document) {
   return doctype + '\n' + document.documentElement.outerHTML;
 }
 
-function safePreviewDocument(document) {
-  const safe = document.cloneNode(true);
-  for (const node of safe.querySelectorAll('[data-storyboard-field], [contenteditable]')) {
+const unsafeNodes = 'script, base, link, meta[http-equiv], iframe, object, embed, form, input, video, audio, [ping], animate, set';
+
+// Strips anything that could run code, load from elsewhere or stay editable, inside root (an element or a document).
+function sanitize(root) {
+  const all = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll('*')] : [...root.querySelectorAll('*')];
+  for (const node of all) {
+    if (node !== root && !root.contains(node)) continue; // inside a node removed above
+    if (node.matches(unsafeNodes)) {
+      node.remove();
+      continue;
+    }
     node.removeAttribute('data-storyboard-field');
     node.removeAttribute('contenteditable');
-  }
-  safe.querySelectorAll('script, base, link, meta[http-equiv], iframe, object, embed, form, input, video, audio, [ping], animate, set').forEach(node => node.remove());
-  safe.querySelectorAll('a, area').forEach(node => {
-    node.removeAttribute('href');
-    node.removeAttribute('xlink:href');
-  });
-  safe.querySelectorAll('*').forEach(node => {
+    if (node.matches('a, area')) {
+      node.removeAttribute('href');
+      node.removeAttribute('xlink:href');
+    }
     for (const { name } of [...node.attributes]) if (/^on/i.test(name)) node.removeAttribute(name);
-  });
-  const policy = safe.createElement('meta');
+  }
+  return root;
+}
+
+function addPolicy(document) {
+  const policy = document.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
   policy.content = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data: " +
     new URL('/fonts/noto-sans-jp/files/', location.origin).href + "; base-uri 'none'; form-action 'none'";
-  safe.head.prepend(policy);
+  document.head.prepend(policy);
+}
+
+function safePreviewDocument(document) {
+  const safe = sanitize(document.cloneNode(true));
+  addPolicy(safe);
   return safe;
 }
+
+const topSlides = document => [...document.querySelectorAll('section.slide')].filter(section => !section.parentElement.closest('section.slide'));
 
 export function presentationFrame(document) {
   const safe = safePreviewDocument(document);
@@ -287,28 +299,23 @@ section[data-slide-view-page]{margin:0 auto 16px!important;zoom:min(1,calc((100v
   return serialize(safe);
 }
 
-export function previewFrame(document, index, { editing = true } = {}) {
-  const safe = safePreviewDocument(document);
-  const slides = [...safe.querySelectorAll('section.slide')].filter(section => !section.parentElement.closest('section.slide'));
-  const activeSlide = slides[index];
-  const areas = new Set();
-  for (const field of slideFields(activeSlide)) {
-    const element = field.element;
-    if (field.node && element.childNodes.length !== 1) {
-      if (element.closest('svg') && !element.closest('foreignObject')) continue;
-      const part = safe.createElement('span');
-      field.node.replaceWith(part);
-      part.append(field.node);
-      part.dataset.storyboardField = field.id;
-      continue;
-    }
-    if (areas.has(element)) continue;
-    areas.add(element);
-    element.dataset.storyboardField = field.id;
-  }
-  slides.forEach((section, position) => { if (position !== index) section.remove(); });
-  const layout = safe.createElement('style');
-  layout.textContent = `html,body{margin:0!important;width:1280px;height:720px;overflow:hidden!important;background:white}
+// Builds one-slide preview documents. The deck is copied and cleaned once; each preview then adds only its own
+// slide, so building every page costs about as much as copying the deck once (it used to copy it per page).
+// Board previews leave out the page counter (the board sets it on the loaded frame), so a page's preview stays the
+// same when pages before it move and its frame does not have to reload.
+export function createPreviewBuilder(document, { editing = true, counter = !editing } = {}) {
+  const shell = document.cloneNode(false);
+  shell.append(...[...document.childNodes].map(node => node.cloneNode(true)));
+  const originals = topSlides(document);
+  const slots = topSlides(shell).map(slide => {
+    const slot = shell.createComment('slide');
+    slide.replaceWith(slot);
+    return slot;
+  });
+  sanitize(shell);
+  addPolicy(shell);
+  const layout = shell.createElement('style');
+  const base = `html,body{margin:0!important;width:1280px;height:720px;overflow:hidden!important;background:white}
 .deck{display:block!important;margin:0!important;padding:0!important}
 section.slide{margin:0!important;box-shadow:none!important;zoom:1!important}
 [contenteditable]{outline:0;cursor:text}
@@ -321,8 +328,35 @@ ${editing ? `
 .ttl:empty::before{content:"タイトル";opacity:.35}
 .lead:empty::before{content:"このページで伝えることを1文で";opacity:.35}
 .sb-ph:empty::before{content:"中身のイメージ";opacity:.45}
-.sb-svg-input{position:fixed;z-index:99;border:2px solid #7b4df0;border-radius:5px;background:white;color:#1a1a1a;padding:3px 7px;text-align:center}` : ''}
-.deck{counter-reset:pg ${slides.slice(0, index).filter(section => !section.classList.contains('memo-page')).length}!important}`;
-  safe.head.append(layout);
-  return serialize(safe);
+.sb-svg-input{position:fixed;z-index:99;border:2px solid #7b4df0;border-radius:5px;background:white;color:#1a1a1a;padding:3px 7px;text-align:center}` : ''}`;
+  shell.head.append(layout);
+  const before = [];
+  originals.reduce((count, slide, index) => { before[index] = count; return count + (slide.classList.contains('memo-page') ? 0 : 1); }, 0);
+  return index => {
+    const original = originals[index];
+    if (!original) return '';
+    const slide = shell.importNode(original, true);
+    if (editing) markPaths(slide);
+    sanitize(slide);
+    const areas = new Set();
+    for (const field of slideFields(slide)) {
+      const element = field.element;
+      if (field.node && element.childNodes.length !== 1) {
+        if (element.closest('svg') && !element.closest('foreignObject')) continue;
+        const part = shell.createElement('span');
+        field.node.replaceWith(part);
+        part.append(field.node);
+        part.dataset.storyboardField = field.id;
+        continue;
+      }
+      if (areas.has(element)) continue;
+      areas.add(element);
+      element.dataset.storyboardField = field.id;
+    }
+    layout.textContent = base + (counter ? '\n.deck{counter-reset:pg ' + before[index] + '!important}' : '');
+    slots[index].before(slide);
+    const html = serialize(shell);
+    slide.remove();
+    return html;
+  };
 }

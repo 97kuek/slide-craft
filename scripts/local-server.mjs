@@ -1,8 +1,8 @@
-import { deckCheckpoints } from './deck-checkpoints.mjs';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -11,7 +11,7 @@ import { maxDeckBytes, openLocalWorkspace, recordId, WorkspaceError } from './lo
 import { inspectSource } from './source-html.mjs';
 import { createSourceFiles } from './source-files.mjs';
 import { createDeckHistory } from './deck-history.mjs';
-import { compatibilityPaths, legacyRoute } from './legacy-routes.mjs';
+import { createNoteInbox } from './note-inbox.mjs';
 
 const assetRoot = fileURLToPath(new URL('../dist/', import.meta.url));
 export const defaultDataDirectory = join(homedir(), '.local', 'share', 'slide-craft', 'workspace');
@@ -67,18 +67,50 @@ function required(record) {
   return record;
 }
 
-async function api(request, response, store, sources, history, path, search) {
+// Shows the macOS folder dialog in front of other windows. Resolves to the chosen POSIX path, or null when canceled.
+export function pickFolderWithFinder() {
+  const script = ['activate', 'POSIX path of (choose folder with prompt "資料を保存するフォルダを選んでください")'];
+  return new Promise((done, fail) => {
+    execFile('/usr/bin/osascript', script.flatMap(line => ['-e', line]), (error, stdout, stderr) => {
+      if (error) return /-128/.test(stderr) ? done(null) : fail(new WorkspaceError(500, 'フォルダを選ぶ画面を開けませんでした。'));
+      done(stdout.trim().replace(/\/$/, '') || null);
+    });
+  });
+}
+
+async function api(request, response, store, sources, history, path, search, pickFolder, inbox) {
+  if (path === '/api/notes/send' && request.method === 'POST') {
+    const body = await bodyOf(request, 220_000);
+    return json(response, 200, inbox.send(body?.path, body?.prompt));
+  }
+  if (path === '/api/notes/listeners' && request.method === 'GET') {
+    return json(response, 200, { agents: inbox.listeners(search.get('path')) });
+  }
+  if (path === '/api/notes/wait' && request.method === 'GET') {
+    const result = await inbox.wait(search.get('path'), search.get('agent'), search.get('timeout'),
+      cancel => response.once('close', () => { if (!response.writableEnded) cancel(); }));
+    if (result) json(response, 200, result);
+    return;
+  }
   if (path === '/api/source-files' && request.method === 'GET') {
     return json(response, 200, await sources.list());
   }
+  if (path === '/api/source-files' && request.method === 'POST') {
+    const body = await bodyOf(request, maxDeckBytes * 2 + 4096);
+    return json(response, 201, history.withHistory(sources.create(body?.folder, body?.name, body?.html)));
+  }
+  if (path === '/api/folders' && request.method === 'GET') return json(response, 200, { folders: sources.folders() });
+  if (path === '/api/folders/pick' && request.method === 'POST') {
+    const chosen = await pickFolder();
+    return json(response, 200, chosen ? sources.addFolder(chosen) : { canceled: true, folders: sources.folders() });
+  }
   if (path === '/api/source-file' && request.method === 'GET') {
-    const relative = search.has('w');
-    const value = search.get(relative ? 'w' : 'f');
-    if (!relative && value && !value.includes('\0')) {
+    const value = search.get('f');
+    if (value && !value.includes('\0')) {
       const saved = store.listDecks().find(deck => deck.path === resolve(value));
       if (saved) return json(response, 200, await history.get(saved.id));
     }
-    return json(response, 200, history.withHistory(await sources.open(value, relative)));
+    return json(response, 200, history.withHistory(await sources.open(value)));
   }
   if (path.startsWith('/api/source-assets/') && ['GET', 'HEAD'].includes(request.method)) {
     const [, , , key, ...parts] = path.split('/');
@@ -87,6 +119,10 @@ async function api(request, response, store, sources, history, path, search) {
   }
   const [, , resource, id, extra] = path.split('/');
   const method = request.method;
+  if (path === '/api/template-labels' && method === 'GET') return json(response, 200, store.templateLabels());
+  if (resource === 'template-labels' && /^[a-z0-9-]{1,40}$/.test(id ?? '') && !extra && method === 'PUT') {
+    return json(response, 200, store.labelTemplate(id, await bodyOf(request, 2048)));
+  }
   const sourceId = resource === 'decks' && /^file-[0-9a-f]{32}$/.test(id ?? '');
   if (id !== undefined && !sourceId && !recordId.test(id)) throw missing();
   const historyAction = resource === 'decks' && id && ['undo', 'redo'].includes(extra) && method === 'POST' &&
@@ -96,13 +132,15 @@ async function api(request, response, store, sources, history, path, search) {
     response.writeHead(200, { ...headers, 'content-type': 'text/plain; charset=utf-8' });
     return response.end(template.html);
   }
-  if (resource === 'decks' && id && path === '/api/decks/' + id + '/checkpoints') {
-    if (method === 'GET') return json(response, 200, await history.versions(id));
-    if (method === 'POST') return json(response, 200, await history.checkpoint(id));
-  }
-  if (resource === 'decks' && id && path === '/api/decks/' + id + '/restore' && method === 'POST') {
+  if (resource === 'decks' && id && path === '/api/decks/' + id + '/rename' && method === 'POST') {
     const body = await bodyOf(request, 2048);
-    return json(response, 200, await history.restore(id, body.revision, body.key));
+    if (!sourceId) return json(response, 200, await history.get(required(store.renameDeck(id, body?.name)).id));
+    const renamed = await sources.rename(id, body?.name);
+    history.clear(id);
+    return json(response, 200, history.withHistory(renamed));
+  }
+  if (resource === 'decks' && id && method === 'GET' && path === '/api/decks/' + id + '/revision') {
+    return json(response, 200, { revision: required(await history.get(id)).revision });
   }
   if (extra !== undefined && !historyAction) throw missing();
 
@@ -143,7 +181,7 @@ async function api(request, response, store, sources, history, path, search) {
     if ((!id && method === 'POST') || (id && method === 'PUT')) {
       const body = await bodyOf(request, maxDeckBytes * 2 + 4096);
       const source = typeof body?.html === 'string' && inspectSource(body.html, { sameParent: true });
-      if (!source || source.legacy || !source.count) {
+      if (!source || !source.count) {
         throw new WorkspaceError(400, 'スライドを含むHTMLを選んでください。');
       }
       const saved = store.saveTemplate(id ?? randomUUID(), { ...body, revision: id ? body.revision : 0 });
@@ -179,10 +217,12 @@ async function sendFile(request, response, file, info, extra = {}) {
 
 export async function startLocalServer({
   port = defaultPort, socket, directory = defaultDataDirectory, assets = assetRoot, idleMs = 0, projectRoots = [],
+  pickFolder = pickFolderWithFinder,
 } = {}) {
   const store = openLocalWorkspace(directory);
   const sources = createSourceFiles(directory, projectRoots);
-  const history = createDeckHistory(store, sources, deckCheckpoints(directory));
+  const history = createDeckHistory(store, sources);
+  const inbox = createNoteInbox();
   const staticFiles = resolve(assets);
   let timer;
   const server = createServer(async (request, response) => {
@@ -200,29 +240,13 @@ export async function startLocalServer({
         return response.end('storyboard');
       }
       if (path === '/api/health' && request.method === 'GET') return json(response, 200, { app: 'slide-craft' });
-      const legacy = compatibilityPaths.has(path);
-      const workspaceFile = path.startsWith('/w/');
-      if (!path.startsWith('/api/') && !legacy && !workspaceFile) return await serveAsset(request, response, staticFiles, path);
+      if (!path.startsWith('/api/')) return await serveAsset(request, response, staticFiles, path);
       const from = request.headers.origin;
       if ((from && from !== origin) || (!['GET', 'HEAD'].includes(request.method) && !from) ||
           request.headers['sec-fetch-site'] === 'cross-site') {
         throw new WorkspaceError(403, '別のサイトからのアクセスは受け付けていません。');
       }
-      if (workspaceFile && ['GET', 'HEAD'].includes(request.method)) {
-        const relative = path.slice(3);
-        if (/\.html?$/i.test(relative)) {
-          await sources.open(relative, true);
-          response.writeHead(302, { ...headers, location: '/?' + new URLSearchParams({ w: relative, view: '1' }) });
-          return response.end();
-        }
-        const { file, info } = await sources.asset(null, relative);
-        return await sendFile(request, response, file, info, { 'content-security-policy': "sandbox; default-src 'none'" });
-      }
-      if (legacy) {
-        const data = await legacyRoute({ request, path, search: target.searchParams, sources, history, readBody: bodyOf });
-        return json(response, 200, data);
-      }
-      await api(request, response, store, sources, history, path, target.searchParams);
+      await api(request, response, store, sources, history, path, target.searchParams, pickFolder, inbox);
     } catch (error) {
       if (!response.headersSent) {
         json(response, error.status ?? (error instanceof URIError ? 400 : 500),

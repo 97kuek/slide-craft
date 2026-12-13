@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -39,17 +39,17 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.equal(await settings.locator('#html-file').count(), 0);
   await settings.getByText('neoAIテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'テンプレートを作成', exact: true }).click();
+  await settings.locator('#templates').getByRole('textbox', { name: 'テンプレート名' }).fill('セミナーテンプレート');
+  await settings.locator('#templates').getByRole('textbox', { name: '説明', exact: true }).fill('発表用のテンプレート');
+  await settings.locator('#templates').getByRole('textbox', { name: '説明', exact: true }).press('Enter');
   const author = page.locator('#editor');
   await author.waitFor();
   assert.equal(await settings.isVisible(), false);
   const templateCode = author.getByRole('textbox', { name: 'HTML', exact: true });
   assert.equal(await templateCode.count(), 0);
-  const templateName = page.getByRole('textbox', { name: 'テンプレート名' });
-  const description = page.getByRole('textbox', { name: '説明', exact: true });
-  assert.ok(await templateName.evaluate(input => input.required && input.validity.valueMissing));
-  await templateName.fill('セミナーテンプレート');
-  assert.ok(await description.evaluate(input => input.required && input.validity.valueMissing));
-  await description.fill('発表用のテンプレート');
+  assert.equal(await page.locator('#template-details').isVisible(), false);
+  const templateName = page.locator('#template-name');
+  const description = page.locator('#template-description');
 
   const sampleCards = author.locator('#slides .slide-card');
   assert.deepEqual((await sampleCards.locator('.selector-title').allTextContents()).map(text => text.trim()),
@@ -141,31 +141,16 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
     return {
       fullPage: screen.getBoundingClientRect().height === window.innerHeight,
       columns: left.right <= right.left && left.top === right.top,
-      htmlDocked: bounds('#template-code-drawer').bottom === screen.getBoundingClientRect().bottom,
     };
   });
-  assert.ok(authorLayout.fullPage && authorLayout.columns && authorLayout.htmlDocked);
-  await author.locator('#template-code-drawer summary').click();
-  const initialHtml = await templateCode.inputValue();
-  assert.match(initialHtml, /data-storyboard-layout="比較表"/);
-  await templateCode.fill(initialHtml.replace('</head>', '<style>.mock-steps{width:1900px}</style></head>'));
-  const overflowWarning = author.locator('#template-layout-warning button').filter({ hasText: /6枚目.*はみ出し/ });
-  await overflowWarning.click();
-  assert.equal(await author.locator('.slide-card.cur').getAttribute('data-index'), '5');
-  await templateCode.fill(initialHtml);
-  await overflowWarning.waitFor({ state: 'detached' });
-  await templateCode.fill((await templateCode.inputValue()).replace('定型質問への回答にかかる時間', 'HTMLで更新'));
-  await preview(3).getByText('HTMLで更新', { exact: true }).waitFor();
+  assert.ok(authorLayout.fullPage && authorLayout.columns);
   await preview(3).locator('.ttl').fill('ボードで更新');
-  assert.match(await templateCode.inputValue(), /ボードで更新/);
-  await author.locator('#template-code-drawer summary').click();
-  assert.equal(await templateCode.isVisible(), false);
 
   const authorViewport = page.viewportSize();
   await page.setViewportSize({ width: 590, height: 740 });
   assert.equal(await author.locator('#message-panel').evaluate(panel => getComputedStyle(panel).position), 'absolute');
   await author.getByRole('button', { name: 'テンプレート設定を閉じる' }).click();
-  assert.equal(await author.locator('#message-panel').isVisible(), false);
+  await author.locator('#message-panel').waitFor({ state: 'hidden' });
   await author.getByRole('button', { name: 'テンプレート設定を開く' }).click();
   await page.setViewportSize(authorViewport);
 
@@ -229,8 +214,35 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await templateGuide.getByRole('button', { name: '閉じる' }).click();
   await author.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
   await preview(3).getByText('CLIで変更').waitFor();
+  // A layout problem from a CLI edit shows as a warning that jumps to the page.
+  await writeFile(templatePath, cliHtml.replace('</head>', '<style>.mock-steps{width:1900px}</style></head>'));
+  await author.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
+  // The page added above (an image) moved the steps sample to the 7th page.
+  const overflowWarning = author.locator('#template-layout-warning button').filter({ hasText: /7枚目.*はみ出し/ });
+  await overflowWarning.click();
+  assert.equal(await author.locator('.slide-card.cur').getAttribute('data-index'), '6');
+  await writeFile(templatePath, cliHtml);
+  await author.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
+  await overflowWarning.waitFor({ state: 'detached' });
   assert.equal(await author.getByRole('slider', { name: '余白' }).inputValue(), '83');
   await author.getByRole('button', { name: 'テンプレートを保存', exact: true }).click();
+  await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
+  // Names and descriptions change from the list, for built-in and saved templates alike.
+  await settings.getByRole('button', { name: 'neoAIテンプレートの名前と説明を変更' }).click();
+  const labelName = settings.locator('#templates').getByRole('textbox', { name: 'テンプレート名' });
+  await labelName.fill('社内テンプレート');
+  await settings.locator('#templates').getByRole('textbox', { name: '説明', exact: true }).fill('社内向けの資料');
+  await labelName.press('Enter');
+  await settings.getByText('社内テンプレート', { exact: true }).waitFor();
+  await settings.getByText('社内向けの資料', { exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'セミナーテンプレートの名前と説明を変更' }).click();
+  await labelName.fill('セミナー用');
+  await labelName.press('Enter');
+  await settings.getByText('セミナー用', { exact: true }).waitFor();
+  await settings.getByText('発表用のテンプレート', { exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'セミナー用の名前と説明を変更' }).click();
+  await labelName.fill('セミナーテンプレート');
+  await labelName.press('Enter');
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   const saveTemplate = settings.getByRole('button', { name: 'テンプレートを保存', exact: true });
   const kit = join(directory, 'template-assets');
@@ -252,7 +264,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.locator('#template-file').setInputFiles(registered);
   await templateName.waitFor();
   assert.equal(await templateName.inputValue(), '研究室テンプレート');
-  assert.ok(await description.evaluate(input => input.validity.valueMissing));
+  assert.equal(await description.inputValue(), '');
   await description.fill('研究室の進捗共有に使用');
   await saveTemplate.click();
   await settings.getByText(/素材を読み込めません.*theme.css/).waitFor();
@@ -262,16 +274,18 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.getByText('研究室テンプレート', { exact: true }).waitFor();
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'セミナーテンプレートで新規作成', exact: true }).click();
-  await page.getByLabel('資料名', { exact: true }).fill('セミナー報告');
+  await page.locator('#outline-name').fill('セミナー報告');
   await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
-  await page.getByText('セミナー報告.html', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#deck-name').value === 'セミナー報告');
   assert.equal(await page.locator('.slide-card').count(), 3);
   const coverFromTemplate = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
   await coverFromTemplate.getByText('セミナー報告', { exact: true }).waitFor();
   assert.equal(await coverFromTemplate.locator('.mock-title-flow').count(), 1);
   const bodyFromTemplate = page.frameLocator('iframe[title="2ページ目のプレビュー"]');
   await bodyFromTemplate.getByText('根拠の見出し', { exact: true }).waitFor();
-  const fraction = bodyFromTemplate.locator('.mock-time [data-sc-number]');
+  // The text shows as soon as the preview is parsed; the board makes fields editable once the frame has loaded.
+  const fraction = bodyFromTemplate.locator('.mock-time [data-sc-number][contenteditable]');
+  await fraction.waitFor();
   await fraction.fill('45');
   await fraction.press('Enter');
   async function assertFraction(expected) {
@@ -305,7 +319,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   assert.equal(await chart.locator('meter').getAttribute('value'), '32.5');
   assert.equal(await chart.locator('.sc-pending').isVisible(), false);
   await page.locator('#save').click();
-  await page.getByText('マイ資料に保存済み', { exact: true }).waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   await page.reload();
   await assertFraction(45);
   await chart.locator('meter').waitFor();
@@ -409,8 +423,8 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await name.fill('新しい骨子');
   const guide = page.getByRole('dialog', { name: 'CLIで編集' });
   await openBoard.click();
-  await page.getByText('新しい骨子.html', { exact: true }).waitFor();
-  await page.getByText('マイ資料に保存済み', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#deck-name').value === '新しい骨子');
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   await page.getByRole('button', { name: 'CLIで編集' }).click();
   await guide.getByRole('button', { name: 'ファイルのパスをコピー', exact: true }).click();
   await guide.getByRole('button', { name: 'ファイルのパスをコピー済み', exact: true }).waitFor();
@@ -469,7 +483,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   const template = outline.getByRole('combobox', { name: 'テンプレート', exact: true });
   await template.selectOption({ label: '研究室テンプレート' });
   await openBoard.click();
-  await page.getByText('実験計画.html', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#deck-name').value === '実験計画');
   const cover = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
   await cover.locator('.cover').getByText('実験計画', { exact: true }).waitFor();
   const newSlide = page.frameLocator('iframe[title="2ページ目のプレビュー"]');
@@ -534,14 +548,14 @@ test('browser opens and edits original files, including text undo after reloadin
   await input.fill('図中ラベルを修正');
   await input.press('Enter');
   await page.locator('#save').click();
-  await page.locator('#deck-state').getByText('元のHTMLに保存済み').waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   const raw = await readFile(path, 'utf8');
   assert.ok(raw.startsWith(head) && raw.endsWith(tail));
   assert.match(raw, /ブラウザから修正[\s\S]*図中ラベルを修正/);
 
   await page.locator('.slide-card').getByRole('button', { name: 'ページを複製' }).click();
   await page.locator('.slide-card').nth(1).getByRole('button', { name: 'ページを削除' }).click();
-  await page.locator('#deck-state').getByText('元のHTMLに保存済み').waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   await page.reload();
   await preview.getByText('ブラウザから修正', { exact: true }).waitFor();
   const undo = page.locator('#undo-page-action');
@@ -566,7 +580,7 @@ test('browser opens and edits original files, including text undo after reloadin
   await page.locator('#add-first-page').waitFor();
   await page.locator('#add-first-page').click();
   await preview.getByText('新しいスライド', { exact: true }).waitFor();
-  await page.locator('#deck-state').getByText('元のHTMLに保存済み').waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   assert.match(await readFile(path, 'utf8'), /新しいスライド/);
 });
 
@@ -605,9 +619,9 @@ test('an earlier import cannot replace a newer deck with unsaved edits', async t
     await field.fill('未保存の編集');
     release.resolve();
     await page.waitForFunction(() => window.completedPdfImport === true);
-    assert.equal(await page.locator('#deck-name').textContent(), '編集中.html');
+    assert.equal(await page.locator('#deck-name').inputValue(), '編集中');
     assert.equal(await field.textContent(), '未保存の編集');
-    assert.equal(await page.locator('#deck-state').textContent(), '未保存の変更');
+    assert.equal(await page.locator('#deck-state').getAttribute('data-state'), 'dirty');
   } finally {
     release.resolve();
   }
@@ -628,9 +642,9 @@ test('template common parts inherit, follow page order, and export with a CLI la
   await page.goto('http://127.0.0.1:' + server.address().port);
   await page.locator('#open-template-settings').click();
   await page.locator('#new-template').click();
+  await page.locator('#templates').getByRole('textbox', { name: 'テンプレート名' }).fill('共通パーツ検証');
+  await page.locator('#templates').getByRole('textbox', { name: 'テンプレート名' }).press('Enter');
   const editor = page.locator('#editor');
-  await editor.locator('#template-name').fill('共通パーツ検証');
-  await editor.locator('#template-description').fill('共通設定と配置枠の確認');
   const cards = editor.locator('#slides .slide-card');
   const frame = index => editor.frameLocator('iframe[title="' + index + 'ページ目のプレビュー"]');
   const settings = editor.locator('#template-common-parts');
@@ -642,10 +656,8 @@ test('template common parts inherit, follow page order, and export with a CLI la
     assert.equal(await scope.evaluate(select => getComputedStyle(select, '::picker(select)').appearance), 'base-select');
     await page.keyboard.press('Escape');
   }
-  const section = name => settings.locator('[data-common-panel="' + name + '"] > summary');
   const numbering = settings.getByRole('switch', { name: 'ページ番号を表示' });
-  assert.equal(await settings.locator('details[open]').count(), 0);
-  await section('number').click();
+  assert.equal(await settings.locator('details').count(), 0);
   assert.equal(await settings.getByLabel('開始番号').isVisible(), false);
   await numbering.check();
   const switchSize = await numbering.boundingBox();
@@ -663,8 +675,6 @@ test('template common parts inherit, follow page order, and export with a CLI la
   await frame(3).locator('.sc-common-number').filter({ hasText: /^8$/ }).waitFor();
   await scope.selectOption('all');
 
-  await section('logo').click();
-  assert.equal(await numbering.isVisible(), false);
   assert.equal(await settings.getByLabel('ロゴの位置').isVisible(), false);
   await settings.locator('#template-logo-file').setInputFiles({ name: '研究室.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="30"><rect width="80" height="30" fill="blue"/></svg>') });
@@ -675,7 +685,6 @@ test('template common parts inherit, follow page order, and export with a CLI la
   assert.equal(await frame(3).getByRole('img', { name: '研究室' }).getAttribute('data-position'), 'top-right');
 
   await scope.selectOption('all');
-  await section('bar').click();
   assert.equal(await settings.getByRole('slider', { name: '太さ' }).isVisible(), false);
   await settings.getByLabel('下帯の種類').selectOption('band');
   await settings.getByRole('slider', { name: '太さ' }).waitFor();
@@ -685,7 +694,6 @@ test('template common parts inherit, follow page order, and export with a CLI la
     await accent.fill(hex);
     assert.equal(await frame(3).locator('.sc-common-bar').evaluate(bar => getComputedStyle(bar).backgroundColor), rgb);
   }
-  await section('footer').click();
   assert.equal(await settings.getByLabel('フッターの文言').isVisible(), false);
   await settings.getByLabel('フッター文字を表示').check();
   await settings.getByLabel('フッターの文言').fill('Research footer');
@@ -715,14 +723,16 @@ test('template common parts inherit, follow page order, and export with a CLI la
   await editor.getByRole('button', { name: '部品を追加' }).click();
   await frame(5).getByRole('img', { name: 'アイデア' }).evaluate(async img => img.decode());
 
-  const drawer = editor.locator('#template-code-drawer summary');
-  await drawer.click();
-  const html = editor.getByRole('textbox', { name: 'HTML', exact: true });
+  // A layout written in the CLI keeps working with the board's settings.
+  await editor.getByRole('button', { name: 'CLIで編集' }).click();
+  await page.getByRole('dialog', { name: 'CLIで編集', exact: true }).getByRole('button', { name: '閉じる' }).click();
+  const [templateFile] = (await readdir(join(directory, 'templates'))).filter(name => name.endsWith('.html'));
+  const templatePath = join(directory, 'templates', templateFile);
   const css = '<style>.custom-cli-layout .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--sc-space)}</style>';
-  await html.fill((await html.inputValue()).replace('</head>', css + '</head>')
+  await writeFile(templatePath, (await readFile(templatePath, 'utf8')).replace('</head>', css + '</head>')
     .replace('class="slide mock-page" data-storyboard-layout="比較表"', 'class="slide mock-page custom-cli-layout" data-storyboard-layout="比較表"'));
+  await editor.getByRole('button', { name: 'CLIの変更を読み込む' }).click();
   await frame(4).locator('.custom-cli-layout').waitFor();
-  await drawer.click();
   await editor.getByRole('slider', { name: '文字サイズ' }).fill('113');
   await editor.getByRole('slider', { name: '余白' }).fill('72');
   await frame(4).locator('.custom-cli-layout').evaluate(slide => {
@@ -734,7 +744,7 @@ test('template common parts inherit, follow page order, and export with a CLI la
   await editor.getByRole('button', { name: 'テンプレートを保存' }).click();
   const library = page.locator('#template-settings');
   await library.getByRole('button', { name: '共通パーツ検証で新規作成' }).click();
-  await page.getByLabel('資料名', { exact: true }).fill('共通パーツの資料');
+  await page.locator('#outline-name').fill('共通パーツの資料');
   await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
   await frame(2).getByText('Research footer').waitFor();
   assert.equal(await frame(2).locator('.sc-common-number').textContent(), '8');
@@ -774,7 +784,7 @@ test('template common parts inherit, follow page order, and export with a CLI la
   assert.match(slideXml, /<a:t>8<\/a:t>/);
 });
 
-test('browser and file edits merge by page; an overlapping edit can be resolved and a CLI checkpoint survives restart', async t => {
+test('browser and file edits merge by page; an overlapping edit can be resolved', async t => {
   await build();
   const directory = await mkdtemp(join(tmpdir(), 'sc-concurrent-'));
   const project = join(directory, 'project');
@@ -798,7 +808,8 @@ test('browser and file edits merge by page; an overlapping edit can be resolved 
   const cli = () => page.getByRole('button', { name: 'CLIで編集', exact: true }).click();
   await page.goto(url());
   await cli();
-  await page.locator('#cli-versions').waitFor();
+  await page.locator('#cli-guide-steps').waitFor();
+  assert.equal(await page.locator('#cli-versions').count(), 0);
   await page.locator('#close-cli-guide').click();
   // Interleave a real filesystem write after the browser edit but before its PUT reaches the server.
   const changeFile = (from, to) => page.route('**/api/decks/file-*', async route => {
@@ -808,7 +819,7 @@ test('browser and file edits merge by page; an overlapping edit can be resolved 
   await changeFile('元の主張5', '外部で変更した5枚目');
   await message(2).fill('ブラウザで変更した2枚目');
   await page.locator('#save').click();
-  await page.getByText('元のHTMLに保存済み', { exact: true }).waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   assert.match(await readFile(file, 'utf8'), /ブラウザで変更した2枚目[\s\S]*外部で変更した5枚目/);
   assert.equal(await message(5).textContent(), '外部で変更した5枚目');
   await page.reload();
@@ -825,15 +836,205 @@ test('browser and file edits merge by page; an overlapping edit can be resolved 
   await page.locator('#save').click();
   await conflict.locator('input[value=mine]').check();
   await conflict.getByText('選んだ内容で保存').click();
-  await page.getByText('元のHTMLに保存済み', { exact: true }).waitFor();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   assert.match(await readFile(file, 'utf8'), /ブラウザ側の2枚目[\s\S]*外部で変更した5枚目/);
-  await stop();
-  server = await startLocalServer({ directory, projectRoots: [project], port: 0 });
-  await page.goto(url());
-  await cli();
-  await page.locator('#cli-versions summary').click();
-  page.once('dialog', dialog => dialog.accept());
-  await page.locator('#cli-versions').getByRole('button', { name: '復元' }).click();
-  await page.getByText('選択した版に戻しました。').waitFor();
-  assert.equal(await readFile(file, 'utf8'), original);
+});
+
+test('the outline dialog creates the deck in a folder picked in Finder and edits that file', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'sc-folder-'));
+  const home = join(directory, 'home');
+  const desktop = join(home, 'Desktop');
+  await mkdir(desktop, { recursive: true });
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  let picks = 0;
+  const server = await startLocalServer({ directory: join(directory, 'workspace'), projectRoots: [], port: 0,
+    pickFolder: async () => { picks++; return desktop; } });
+  t.after(async () => {
+    process.env.HOME = previousHome;
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:' + server.address().port + '/');
+  await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
+  const outline = page.getByRole('dialog', { name: '骨子をつくる', exact: true });
+  const folder = outline.getByRole('combobox', { name: '保存先' });
+  await outline.getByRole('textbox', { name: '資料名' }).fill('デスクトップの資料');
+  assert.equal(await folder.inputValue(), '');
+  await folder.selectOption('pick');
+  await page.waitForFunction(() => document.querySelector('#outline-folder').value && document.querySelector('#outline-folder').value !== 'pick');
+  assert.equal(picks, 1);
+  assert.equal(await folder.locator('option:checked').textContent(), '~/Desktop');
+  await outline.getByRole('button', { name: 'ボードで開く' }).click();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
+  const file = join(desktop, 'デスクトップの資料.html');
+  assert.match(await readFile(file, 'utf8'), /<title>デスクトップの資料<\/title>/);
+  assert.equal(new URL(page.url()).searchParams.get('f'), await import('node:fs').then(fs => fs.realpathSync(file)));
+  // The name in the top bar renames the file in place.
+  const title = page.getByRole('textbox', { name: '資料名', exact: true });
+  assert.equal(await title.inputValue(), 'デスクトップの資料');
+  await title.fill('改名した資料');
+  await title.press('Enter');
+  await page.getByText('資料名を変更しました。', { exact: true }).waitFor();
+  const renamed = join(desktop, '改名した資料.html');
+  assert.match(await readFile(renamed, 'utf8'), /<title>デスクトップの資料<\/title>/);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  assert.equal(new URL(page.url()).searchParams.get('f'), await import('node:fs').then(fs => fs.realpathSync(renamed)));
+  // The choice is remembered for the next outline.
+  await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
+  await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#outline-folder').options.length > 2);
+  assert.equal(await folder.locator('option:checked').textContent(), '~/Desktop');
+});
+
+test('comments attach to clicked elements, stay out of exports and are sent to a waiting AI', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'sc-notes-'));
+  const server = await startLocalServer({ directory, port: 0, projectRoots: [] });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME, args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 860 } });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const html = '<!doctype html><html lang="ja"><head><title>コメント</title></head><body><div class="deck">' +
+    '<section class="slide"><div class="ttl">表紙</div></section>' +
+    '<section class="slide"><div class="ttl">最終報告で示すこと</div><div class="lead">工数を示す</div><div class="body"><p>本文</p></div></section>' +
+    '</div></body></html>';
+  const created = await (await page.request.post(origin + '/api/decks', { headers: { origin }, data: { name: 'コメント.html', html } })).json();
+  await page.goto(origin + '/?deck=' + created.id);
+  const second = page.locator('.slide-card').nth(1).frameLocator('iframe');
+  await second.locator('.lead').waitFor();
+
+  await page.keyboard.press('c');
+  assert.equal(await page.locator('#comment-mode').getAttribute('aria-pressed'), 'true');
+  await second.locator('.lead').click();
+  const editor = page.getByRole('dialog', { name: 'コメント' });
+  await editor.waitFor();
+  assert.match(await page.locator('#note-target').textContent(), /^リード文「工数を示す」/);
+  assert.equal(await second.locator('.lead').textContent(), '工数を示す');
+  await editor.getByRole('textbox').fill('もっと短く');
+  await editor.getByRole('textbox').press('Enter');
+  await second.locator('.sb-pin').waitFor();
+
+  await second.locator('.ttl').click();
+  await editor.getByRole('textbox').press('ArrowUp');
+  assert.equal(await page.locator('#note-target').textContent(), 'ページ全体');
+  await editor.getByRole('textbox').fill('流れが弱い');
+  await editor.getByRole('button', { name: '保存' }).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#comment-mode').getAttribute('aria-pressed'), 'false');
+  assert.equal(await second.locator('.sb-pin').count(), 2);
+  const list = page.locator('#note-items li');
+  assert.equal(await list.count(), 2);
+  assert.match(await list.nth(0).textContent(), /2ページ・リード文もっと短く/);
+
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
+  const saved = await readFile(created.path, 'utf8');
+  assert.match(saved, /<div class="lead" data-sb-note="n[0-9a-f]{6}">工数を示す<\/div>/);
+  assert.match(saved, /<template class="sb-notes"><p data-note="n[0-9a-f]{6}">もっと短く<\/p><p data-note="n[0-9a-f]{6}">流れが弱い<\/p><\/template>/);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '資料を書き出す', exact: true }).click();
+  await page.getByRole('button', { name: 'HTML', exact: true }).click();
+  const exported = await readFile(await (await download).path(), 'utf8');
+  assert.doesNotMatch(exported, /sb-notes|data-sb-note|もっと短く/);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'コメント 1 を消す' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#note-items li').length === 1);
+  let after = '';
+  for (let tries = 0; tries < 50 && (!after || /もっと短く/.test(after)); tries++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    after = await readFile(created.path, 'utf8');
+  }
+  assert.doesNotMatch(after, /もっと短く|data-sb-note/);
+  assert.match(after, /流れが弱い/);
+
+  // A deck that already has comments opens normally and shows its pins.
+  await page.reload();
+  await second.locator('.sb-pin').waitFor();
+  assert.equal(await page.locator('.slide-card').count(), 2);
+  assert.equal(await page.locator('#note-items li').count(), 1);
+
+  // Sending hands the comments to the waiting session and takes them out of the deck.
+  const send = page.getByRole('button', { name: 'コメントをAIに送る' });
+  const waitUrl = origin + '/api/notes/wait?' + new URLSearchParams({ path: created.path, agent: 'Claude Code', timeout: '20000' });
+  const waiting = page.request.get(waitUrl);
+  await page.waitForFunction(() => document.querySelector('#copy-notes')?.title.includes('Claude Code'), null, { timeout: 15000 });
+  await send.click();
+  await page.getByText('Claude Codeに送りました。').waitFor();
+  const delivered = (await (await waiting).json()).prompt;
+  assert.match(delivered, new RegExp('ファイル：' + created.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(delivered, /1\. 2ページ目「最終報告で示すこと」のページ全体\n {3}流れが弱い/);
+  assert.equal(await page.locator('#note-items li').count(), 0);
+  assert.equal(await second.locator('.sb-pin').count(), 0);
+  assert.doesNotMatch(await readFile(created.path, 'utf8'), /sb-notes|data-sb-note|流れが弱い/);
+
+  // Nobody waiting: the comment is kept for the next session that starts waiting.
+  await page.keyboard.press('c');
+  await second.locator('.lead').click();
+  await editor.getByRole('textbox').fill('もっと短く');
+  await editor.getByRole('textbox').press('Enter');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1200);
+  await send.click();
+  await page.getByText(/送信を預かりました/).waitFor();
+  assert.equal(await page.locator('#note-items li').count(), 0);
+  const queued = (await (await page.request.get(waitUrl)).json()).prompt;
+  assert.match(queued, /1\. 2ページ目「最終報告で示すこと」のリード文（今の文字：「工数を示す」）\n {3}もっと短く/);
+
+  // The AI edits the file; the board follows the change without a reload.
+  await writeFile(created.path, (await readFile(created.path, 'utf8')).replace('工数を示す', '工数を短く示す'));
+  await second.locator('.lead', { hasText: '工数を短く示す' }).waitFor({ timeout: 10000 });
+  assert.equal(await second.locator('.sb-pin').count(), 0);
+});
+
+test('decks can be renamed from the list, both saved decks and original files', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'sc-rename-list-'));
+  const project = join(directory, '資料');
+  await mkdir(project, { recursive: true });
+  const html = '<!doctype html><html><head></head><body><main class="deck"><section class="slide"><div class="ttl">表紙</div></section></main></body></html>';
+  await writeFile(join(project, '元の資料.html'), html);
+  const server = await startLocalServer({ directory: join(directory, 'workspace'), port: 0, projectRoots: [project] });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME, args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const created = await (await page.request.post(origin + '/api/decks', { headers: { origin }, data: { name: 'マイの資料.html', html } })).json();
+  await page.goto(origin);
+
+  // A saved deck: Esc keeps the name, Enter renames it.
+  await page.getByRole('button', { name: 'マイの資料.htmlの名前を変更' }).click();
+  const field = page.locator('#drafts').getByRole('textbox', { name: '資料名' });
+  assert.equal(await field.inputValue(), 'マイの資料');
+  await field.fill('取り消す名前');
+  await field.press('Escape');
+  await page.locator('#drafts').getByRole('button', { name: 'マイの資料.html', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'マイの資料.htmlの名前を変更' }).click();
+  await field.fill('新しい資料');
+  await field.press('Enter');
+  await page.locator('#drafts').getByRole('button', { name: '新しい資料.html', exact: true }).waitFor();
+  assert.match(await readFile(join(dirname(created.path), '新しい資料.html'), 'utf8'), /表紙/);
+
+  // An original file is renamed on disk.
+  await page.getByRole('button', { name: '元の資料.htmlの名前を変更' }).click();
+  await field.fill('改名した元の資料');
+  await field.press('Enter');
+  await page.locator('#drafts').getByRole('button', { name: '改名した元の資料.html', exact: true }).waitFor();
+  assert.match(await readFile(join(project, '改名した元の資料.html'), 'utf8'), /表紙/);
 });

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WorkspaceError, writeAtomic } from './local-store.mjs';
+import { renameWithoutReplacing, WorkspaceError, writeAtomic } from './local-store.mjs';
 import { inspectSource, mergeSource } from './source-html.mjs';
 
 const ignored = new Set(['node_modules', '_downloads', '_trash', 'venv', '__pycache__', 'assets', 'dist', 'build', 'mock-kit']);
@@ -29,11 +29,26 @@ const inside = (root, path) => path.startsWith(root + sep);
 const publicPath = path => path.split(sep).every(part => !part.startsWith('.') && part !== 'node_modules');
 const encodePath = path => path.split(sep).map(encodeURIComponent).join('/');
 
+function deckFileName(name) {
+  if (typeof name !== 'string' || name.length > 240 || !name.trim()) throw new WorkspaceError(400, '資料名を入力してください。');
+  const clean = basename(name.replaceAll('\\', '/')).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return (clean.replace(/\.html?$/i, '').replace(/^\.+/, '').slice(0, 70) || '資料');
+}
+
 export function createSourceFiles(dataDirectory, projectRoots) {
   const projects = join(resolve(dataDirectory), 'projects');
   mkdirSync(projects, { recursive: true, mode: 0o700 });
-  const locations = [...new Set([...projectRoots.map(path => resolve(path)), projects])]
-    .map(root => ({ root, key: digest(root).slice(0, 16) }));
+  // Folders the person picked in Finder as places to create decks. Only these (and the fixed roots) can be written.
+  const registry = join(resolve(dataDirectory), 'folders.json');
+  const location = root => ({ root, key: digest(root).slice(0, 16) });
+  const fixed = [...new Set([...projectRoots.map(path => resolve(path)), projects])];
+  const picked = [];
+  try {
+    for (const path of JSON.parse(readFileSync(registry, 'utf8')).folders ?? []) {
+      if (typeof path === 'string' && isAbsolute(path) && !fixed.includes(path) && !picked.includes(path)) picked.push(path);
+    }
+  } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+  const locations = [...fixed, ...picked].map(location);
   const files = new Map();
   const checks = new Map();
 
@@ -70,7 +85,7 @@ export function createSourceFiles(dataDirectory, projectRoots) {
     files.set(id, { location, path });
     const base = '/api/source-assets/' + location.key + '/' + encodePath(rel);
     return { id, path, name: basename(path), projectRoot: location.root, folder: relative(location.root, resolve(path, '..')),
-      updatedAt: info.mtime.toISOString(), source: base, count: source.count, direct: true, legacy: Boolean(source.legacy),
+      updatedAt: info.mtime.toISOString(), source: base, count: source.count, direct: true,
       html: source.html, revision: digest(raw), sourceHtml: raw, writePath: actualPath, mode: info.mode & 0o777 };
   }
 
@@ -87,7 +102,8 @@ export function createSourceFiles(dataDirectory, projectRoots) {
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
         const path = join(folder, entry.name);
-        if (entry.isDirectory() && !ignored.has(entry.name)) walk(location, path);
+        // A picked folder such as the Desktop can hold anything, so only its top level is listed.
+        if (entry.isDirectory() && !ignored.has(entry.name) && !picked.includes(location.root)) walk(location, path);
         if (!entry.isFile() || !validFile(path) || /(?:_単体|^(?:sample|board|storyboard))\.html$/i.test(entry.name)) continue;
         try {
           const mtime = statFile(path)?.mtimeMs;
@@ -111,13 +127,12 @@ export function createSourceFiles(dataDirectory, projectRoots) {
     return { decks, projects, unavailable };
   }
 
-  async function open(value, workspaceRelative) {
+  async function open(value) {
     if (typeof value !== 'string' || !value || value.includes('\0')) throw missing();
-    if (!workspaceRelative && value.startsWith('file://')) {
+    if (value.startsWith('file://')) {
       try { value = fileURLToPath(value); } catch { throw missing(); }
     }
-    const candidates = workspaceRelative ? locations.map(location => resolve(location.root, value)) :
-      [value.startsWith('~/') ? join(homedir(), value.slice(2)) : value];
+    const candidates = [value.startsWith('~/') ? join(homedir(), value.slice(2)) : value];
     let error;
     for (const path of candidates) {
       if (!isAbsolute(path)) continue;
@@ -154,7 +169,7 @@ export function createSourceFiles(dataDirectory, projectRoots) {
 
   async function asset(key, path) {
     if (!publicPath(path) || !media.test(extname(path))) throw missing();
-    const eligible = key ? locations.filter(item => item.key === key) : locations;
+    const eligible = locations.filter(item => item.key === key);
     for (const location of eligible) {
       if (!await readable(location)) continue;
       const result = findAsset(location, path);
@@ -174,5 +189,58 @@ export function createSourceFiles(dataDirectory, projectRoots) {
     return { file, info };
   }
 
-  return { list, open, deck, update, asset };
+  function folders() {
+    let home = homedir();
+    try { home = realpathSync(home); } catch {}
+    return picked.map(root => ({ key: location(root).key, path: root, name: basename(root),
+      label: inside(home, root) ? '~/' + relative(home, root) : root, available: existsSync(root) }));
+  }
+
+  function addFolder(value) {
+    if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) throw new WorkspaceError(400, 'フォルダを選んでください。');
+    let root;
+    try {
+      root = realpathSync(resolve(value));
+      if (!statSync(root).isDirectory()) throw new Error();
+    } catch { throw new WorkspaceError(400, 'フォルダを開けませんでした。'); }
+    const home = realpathSync(homedir());
+    // The whole home folder or anything outside it would let the board write too widely.
+    if (!inside(home, root) || !publicPath(relative(home, root))) {
+      throw new WorkspaceError(400, 'ホームフォルダの中のフォルダを選んでください（ホームフォルダそのものや隠しフォルダは選べません）。');
+    }
+    if (!fixed.includes(root) && !picked.includes(root)) {
+      picked.push(root);
+      locations.push(location(root));
+      writeAtomic(registry, JSON.stringify({ folders: picked }, null, 2) + '\n');
+    }
+    return { key: location(root).key, folders: folders() };
+  }
+
+  function create(key, name, html) {
+    const target = locations.find(item => item.key === key && picked.includes(item.root));
+    if (!target) throw new WorkspaceError(404, '保存先のフォルダが見つかりません。もう一度選んでください。');
+    if (typeof html !== 'string' || !inspectSource(html)) throw new WorkspaceError(400, '編集できるスライドが見つかりません。');
+    const stem = deckFileName(name);
+    let path;
+    for (let n = 1; !path || existsSync(path); n++) {
+      if (n > 99) throw new WorkspaceError(409, '同じ名前の資料が多すぎます。資料名を変えてください。');
+      path = join(target.root, (n === 1 ? stem : stem + ' ' + n) + '.html');
+    }
+    writeAtomic(path, html, 0o644);
+    return inspect(target, path, true);
+  }
+
+  // Renames an original HTML file in its own folder. The id follows the path, so the caller gets a new id.
+  async function rename(id, name) {
+    const current = await deck(id);
+    if (!current) throw missing();
+    const { location, path } = files.get(id);
+    const next = join(dirname(path), deckFileName(name) + extname(path));
+    if (next.toLowerCase() !== path.toLowerCase()) renameWithoutReplacing(path, next);
+    else if (next !== path) renameSync(path, next);
+    files.delete(id);
+    return inspect(location, next, true);
+  }
+
+  return { list, open, deck, update, asset, folders, addFolder, create, rename };
 }

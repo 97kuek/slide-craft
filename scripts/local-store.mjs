@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 export const maxDeckBytes = 12 * 1024 * 1024;
-export const recordId = /^(?:legacy|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+export const recordId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export class WorkspaceError extends Error {
   constructor(status, message) {
@@ -44,6 +44,17 @@ function fileName(name) {
   if (!bounded(name, 240) || !name.trim()) throw invalid('資料名を入力してください。');
   const clean = basename(name.replaceAll('\\', '/')).replace(/[\u0000-\u001f\u007f]/g, '').trim();
   return (clean.replace(/\.html?$/i, '').replace(/^\.+/, '').slice(0, 70) || '資料') + '.html';
+}
+
+// Renames a file without replacing another one: link fails with EEXIST when the name is taken.
+export function renameWithoutReplacing(from, to) {
+  if (from === to) return;
+  try { linkSync(from, to); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new WorkspaceError(409, '同じ名前の資料がすでにあります。別の名前にしてください。');
+    throw error;
+  }
+  unlinkSync(from);
 }
 
 export function openLocalWorkspace(directory) {
@@ -101,6 +112,15 @@ export function openLocalWorkspace(directory) {
     if (!current) throw missing();
     if (current.revision !== body.revision) throw conflict();
     if (current.html !== body.html) writeAtomic(current.path, body.html);
+    return deck(id);
+  }
+
+  function renameDeck(id, name) {
+    const current = deckInfo(id);
+    if (!current) throw missing();
+    const next = fileName(name);
+    if (next.toLowerCase() !== current.name.toLowerCase()) renameWithoutReplacing(current.path, join(decks, id, next));
+    else if (next !== current.name) renameSync(current.path, join(decks, id, next));
     return deck(id);
   }
 
@@ -171,13 +191,13 @@ export function openLocalWorkspace(directory) {
 
   function saveTemplate(id, body) {
     validateDeck(body);
-    if (!bounded(body.name, 80) || !body.name.trim() || !bounded(body.description, 180) || !body.description.trim()) {
-      throw invalid('テンプレート名と説明を入力してください。');
+    if (!bounded(body.name, 80) || !body.name.trim() || !bounded(body.description ?? '', 180)) {
+      throw invalid('テンプレート名を入力してください。');
     }
     const previous = template(id);
     if (previous ? previous.revision !== body.revision : body.revision !== 0) throw conflict();
     const name = body.name.trim();
-    const description = body.description.trim();
+    const description = (body.description ?? '').trim();
     const path = join(templates, id + '.html');
     const changed = !previous?.sourceFile || previous.html !== body.html;
     if (changed) writeAtomic(path, body.html);
@@ -195,6 +215,27 @@ export function openLocalWorkspace(directory) {
     return template(id);
   }
 
+  // Name and description of a template. Saved templates keep them in their record; built-in ones get an override.
+  const labels = join(root, 'template-labels.json');
+  function templateLabels() {
+    try { return JSON.parse(read(labels) ?? '{}'); }
+    catch { return {}; }
+  }
+  function labelTemplate(id, body) {
+    if (!bounded(body?.name, 80) || !body.name.trim() || !bounded(body?.description ?? '', 180)) {
+      throw invalid('テンプレート名を入力してください。');
+    }
+    const name = body.name.trim();
+    const description = (body.description ?? '').trim();
+    const metadata = recordId.test(id) ? readRecord(templates, id) : null;
+    if (metadata) {
+      writeAtomic(jsonPath(templates, id), JSON.stringify({ name, description, sourceFile: Boolean(metadata.sourceFile) }, null, 2) + '\n');
+    } else {
+      writeAtomic(labels, JSON.stringify({ ...templateLabels(), [id]: { name, description } }, null, 2) + '\n');
+    }
+    return { id, name, description };
+  }
+
   function deleteTemplate(id) {
     const metadata = readRecord(templates, id);
     if (!metadata) throw missing();
@@ -203,7 +244,7 @@ export function openLocalWorkspace(directory) {
   }
 
   return {
-    listDecks, deck, createDeck, updateDeck, deleteDeck: id => remove(decks, id),
+    listDecks, deck, createDeck, updateDeck, renameDeck, deleteDeck: id => remove(decks, id),
     listOutlines: () => listRecords(outlines).map(({ id, title, pages, turns = [], input, updatedAt, unreadable }) => {
       const name = unreadable ? '読み込めない骨子' : (title || pages[0]?.title || input || turns[0]?.content || '無題の骨子').trim().slice(0, 80);
       return { id, name, updatedAt };
@@ -211,6 +252,6 @@ export function openLocalWorkspace(directory) {
     outline: id => readRecord(outlines, id), saveOutline,
     deleteOutline: id => remove(outlines, id + '.json'),
     listTemplates: () => listRecords(templates).map(({ id, name, description }) => ({ id, name, description })),
-    template, saveTemplate, deleteTemplate,
+    template, saveTemplate, deleteTemplate, templateLabels, labelTemplate,
   };
 }

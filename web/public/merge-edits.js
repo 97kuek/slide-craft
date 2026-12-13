@@ -1,10 +1,10 @@
 import { openDocument, serialize } from './document.js';
 
-// Compare editable projections so legacy HTML and managed decks use the same page boundaries.
+// Compare editable projections so original HTML files and managed decks use the same page boundaries.
 function parts(html) {
   const { document, slides } = openDocument(html, { direct: true });
   const pages = slides.map(slide => slide.outerHTML);
-  const identifiers = slides.map(slide => slide.dataset.legacyId || slide.id || null);
+  const identifiers = slides.map(slide => slide.id || null);
   const slots = slides.map(slide => {
     const marker = document.createComment('slide-craft:merge-slot');
     slide.replaceWith(marker);

@@ -34,11 +34,12 @@
   <section id="editor" class="storyboard" hidden>
     <div class="bar">
       <button class="ib" id="back" aria-label="‹ マイ資料" title="マイ資料へ戻る"><span class="icon icon-chevron-left" aria-hidden="true"></span></button>
-      <strong class="dt" id="deck-name"></strong>
+      <input class="dt deck-name" id="deck-name" type="text" aria-label="資料名" title="クリックして資料名を変更" spellcheck="false" autocomplete="off" maxlength="70">
       <span class="sp"></span>
       <span class="st" id="deck-state" role="status"></span>
       <div class="board-tools" aria-label="資料の操作">
         <button class="ib" id="open-slide-view" type="button" aria-label="スライド表示" title="スライド表示" aria-haspopup="dialog"><span class="icon icon-presentation" aria-hidden="true"></span></button>
+        <button class="ib" id="comment-mode" type="button" aria-label="コメントモード" title="コメントモード（C）：要素をクリックしてコメント" aria-pressed="false" aria-keyshortcuts="C"><span class="icon icon-mouse-pointer-2" aria-hidden="true"></span></button>
         <button class="ib" id="cli-deck" type="button" aria-label="CLIで編集" title="CLIで編集" aria-haspopup="dialog"><span class="icon icon-terminal" aria-hidden="true"></span></button>
         <button class="ib" id="save" aria-label="マイ資料に保存" title="マイ資料に保存（⌘S / Ctrl+S）" aria-keyshortcuts="Meta+S Control+S"><span class="icon icon-save" aria-hidden="true"></span></button>
         <button class="ib" id="undo-page-action" type="button" aria-label="編集を元に戻す" title="編集を元に戻す（⌘Z / Ctrl+Z）" aria-keyshortcuts="Meta+Z Control+Z" disabled><span class="icon icon-undo-2" aria-hidden="true"></span></button>
@@ -54,7 +55,7 @@
         <button id="view-grid" aria-label="一覧" title="一覧" aria-pressed="true"><span class="icon icon-layout-grid" aria-hidden="true"></span></button>
         <button id="view-one" aria-label="1枚" title="1枚" aria-pressed="false"><span class="icon icon-square" aria-hidden="true"></span></button>
       </div>
-      <button class="ib" id="open-panel" aria-label="メッセージラインを開く" title="メッセージラインを開く" hidden><span class="icon icon-panel-right-open" aria-hidden="true"></span></button>
+      <button class="ib" id="open-panel" aria-label="メッセージラインを閉じる" title="メッセージラインを閉じる" aria-controls="message-panel" aria-expanded="true" data-open-label="メッセージラインを開く" data-close-label="メッセージラインを閉じる"><span class="icon icon-panel-right-close" aria-hidden="true"></span></button>
     </div>
     <div class="main">
       <div class="stage" id="stage">
@@ -69,18 +70,29 @@
       <aside id="message-panel" class="pn">
         <div class="ph">
           <h2 id="editor-panel-title">メッセージライン</h2>
-          <button class="ib" id="close-panel" aria-label="メッセージラインを閉じる" title="メッセージラインを閉じる"><span class="icon icon-panel-right-close" aria-hidden="true"></span></button>
         </div>
+        <section id="note-list" class="note-list" aria-labelledby="note-list-title" hidden>
+          <div class="note-head">
+            <h3 id="note-list-title">コメント <span id="note-count"></span></h3>
+            <button class="ib" id="copy-notes" type="button" disabled aria-label="コメントをAIに送る" title="AIに送る"><span class="icon icon-send" aria-hidden="true"></span></button>
+          </div>
+          <p id="note-empty" class="note-empty">C キーで要素をクリックしてコメント</p>
+          <ol id="note-items"></ol>
+        </section>
         <div id="messages"></div>
         <div id="template-inspector" hidden>
           <p id="template-edit-status" class="note" role="status"></p>
         </div>
       </aside>
     </div>
-    <details id="template-code-drawer" class="template-code-drawer" hidden>
-      <summary><span class="icon icon-terminal" aria-hidden="true"></span><span>HTML</span><span class="icon icon-chevron-up" aria-hidden="true"></span></summary>
-      <textarea id="template-html" aria-label="HTML" rows="7" spellcheck="false"></textarea>
-    </details>
+    <div id="note-editor" class="note-editor" role="dialog" aria-label="コメント" hidden>
+      <span id="note-target" class="sr-only"></span>
+      <textarea id="note-text" rows="1" aria-label="コメント" aria-describedby="note-target" placeholder="AIに変更内容を伝えてください"></textarea>
+      <div class="note-editor-actions">
+        <button class="ib" id="note-delete" type="button" aria-label="コメントを消す" title="コメントを消す" hidden><span class="icon icon-trash-2" aria-hidden="true"></span></button>
+        <button class="ib" id="note-save" type="button" aria-label="保存" title="保存（Enter）。↑で親の要素に広げる、Escでキャンセル"><span class="icon icon-check" aria-hidden="true"></span></button>
+      </div>
+    </div>
     <dialog id="slide-view-dialog" aria-labelledby="slide-view-title">
       <header class="flow-heading">
         <h2 id="slide-view-title">スライド表示</h2>
@@ -101,7 +113,6 @@
         <button type="button" data-export-format="pptx">PowerPoint (.pptx)</button>
         <button type="button" data-export-format="pdf">PDF</button>
       </div>
-      <label class="button quiet file-button action-link export-assets"><span class="icon icon-folder-plus" aria-hidden="true"></span>素材フォルダを追加<input id="asset-folder" type="file" webkitdirectory multiple></label>
       <p id="export-status" class="note" role="status"></p>
     </dialog>
   </section>
@@ -155,6 +166,13 @@
             <span class="icon icon-chevron-down" aria-hidden="true"></span>
           </div>
         </div>
+        <div id="outline-folder-choice">
+          <label for="outline-folder">保存先</label>
+          <div class="select-control">
+            <select id="outline-folder"></select>
+            <span class="icon icon-chevron-down" aria-hidden="true"></span>
+          </div>
+        </div>
         <button class="primary action-link workbench-action" id="outline-open-board" type="submit" disabled>ボードで開く <span class="icon icon-arrow-right" aria-hidden="true"></span></button>
       </div>
     </form>
@@ -174,12 +192,12 @@
       </div>
     <div id="template-register" class="stage" hidden>
       <form id="template-form" hidden>
-        <section class="template-settings-group" aria-labelledby="template-details-label">
+        <section id="template-details" class="template-settings-group" aria-labelledby="template-details-label">
           <h2 id="template-details-label">基本情報</h2>
           <label for="template-name">テンプレート名</label>
           <input id="template-name" maxlength="80" required>
           <label for="template-description">説明</label>
-          <textarea id="template-description" maxlength="180" rows="2" required></textarea>
+          <textarea id="template-description" maxlength="180" rows="2"></textarea>
         </section>
         <div id="template-layout-warning" role="status" aria-label="ページの確認事項"></div>
         <section id="template-theme" class="template-settings-group" aria-labelledby="template-theme-title" hidden>
@@ -219,10 +237,9 @@
               <option value="body">本文</option><option value="page">このページ</option>
             </select>
           </div>
-          <details name="template-common" data-common-panel="number">
-            <summary>ページ番号<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+          <div class="common-panel" data-common-panel="number">
             <div class="common-fields">
-              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="ページ番号を表示" data-common-group="number" data-common-key="enabled"></label>
+              <label class="common-row common-switch"><span>ページ番号</span><input type="checkbox" role="switch" aria-label="ページ番号を表示" data-common-group="number" data-common-key="enabled"></label>
               <div class="common-fields" id="template-number-policy" hidden>
                 <label class="common-row"><span>開始番号</span><input type="number" min="0" max="999" data-common-group="number" data-common-key="start"></label>
                 <label class="common-row common-switch"><span>表紙も数える</span><input type="checkbox" role="switch" data-common-group="number" data-common-key="countCover"></label>
@@ -230,11 +247,10 @@
               </div>
               <button class="ib common-reset" type="button" data-common-reset="number" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
             </div>
-          </details>
-          <details name="template-common" data-common-panel="logo">
-            <summary>ロゴ・マーク<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+          </div>
+          <div class="common-panel" data-common-panel="logo">
             <div class="common-fields">
-              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="ロゴを表示" data-common-group="logo" data-common-key="enabled"></label>
+              <label class="common-row common-switch"><span>ロゴ・マーク</span><input type="checkbox" role="switch" aria-label="ロゴを表示" data-common-group="logo" data-common-key="enabled"></label>
               <label class="button quiet file-button action-link common-file"><span class="icon icon-folder-open" aria-hidden="true"></span><span>画像を選ぶ</span><input id="template-logo-file" type="file" aria-label="ロゴ画像を選ぶ" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
               <div class="common-fields" id="template-logo-options" hidden>
                 <label class="common-row"><span>位置</span><select aria-label="ロゴの位置" data-common-group="logo" data-common-key="position">
@@ -244,25 +260,23 @@
               </div>
               <button class="ib common-reset" type="button" data-common-reset="logo" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
             </div>
-          </details>
-          <details name="template-common" data-common-panel="bar">
-            <summary>下帯<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+          </div>
+          <div class="common-panel" data-common-panel="bar">
             <div class="common-fields">
-              <label class="common-row"><span>種類</span><select aria-label="下帯の種類" data-common-group="bar" data-common-key="kind">
+              <label class="common-row"><span>下帯</span><select aria-label="下帯の種類" data-common-group="bar" data-common-key="kind">
                 <option value="none">なし</option><option value="line">線</option><option value="band">帯</option>
               </select></label>
               <label class="template-range common-range" id="template-bar-options" for="template-bar-size" hidden><span id="template-bar-size-label">太さ</span><input id="template-bar-size" type="range" aria-labelledby="template-bar-size-label" min="1" max="36" data-common-group="bar" data-common-key="size"><output aria-hidden="true"></output></label>
               <button class="ib common-reset" type="button" data-common-reset="bar" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
             </div>
-          </details>
-          <details name="template-common" data-common-panel="footer">
-            <summary>フッター文字<span class="common-value" aria-hidden="true"></span><span class="icon icon-chevron-down" aria-hidden="true"></span></summary>
+          </div>
+          <div class="common-panel" data-common-panel="footer">
             <div class="common-fields">
-              <label class="common-row common-switch"><span>表示</span><input type="checkbox" role="switch" aria-label="フッター文字を表示" data-common-group="footer" data-common-key="enabled"></label>
+              <label class="common-row common-switch"><span>フッター文字</span><input type="checkbox" role="switch" aria-label="フッター文字を表示" data-common-group="footer" data-common-key="enabled"></label>
               <input id="template-footer-text" type="text" maxlength="160" aria-label="フッターの文言" placeholder="フッターの文言" data-common-group="footer" data-common-key="text" hidden>
               <button class="ib common-reset" type="button" data-common-reset="footer" hidden><span class="icon icon-undo-2" aria-hidden="true"></span></button>
             </div>
-          </details>
+          </div>
         </section>
         <section id="template-insert-panel" class="template-settings-group" aria-labelledby="template-insert-label" hidden>
           <h2 id="template-insert-label">部品</h2>
@@ -309,7 +323,6 @@
           <span>対象</span><code id="cli-file"></code>
           <button id="copy-cli-path" class="icon-control" type="button" aria-label="ファイルのパスをコピー" title="ファイルのパスをコピー"><span class="icon icon-copy" aria-hidden="true"></span><span class="icon icon-check" aria-hidden="true" hidden></span></button>
         </div>
-        <details id="cli-versions" hidden><summary>CLI編集前の版</summary><ul></ul></details>
         <p id="cli-copy-error" class="note" role="status"></p>
       </div>
     </div>

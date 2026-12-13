@@ -1,5 +1,6 @@
 import { percentage, syncChart } from './chart-values.js';
-import { applyPageAction, editableText, namedPageLayouts, previewFrame, slideFields } from './document.js';
+import { applyPageAction, createPreviewBuilder, editableText, namedPageLayouts, slideFields } from './document.js';
+import { createCommentLayer } from './comment-ui.js';
 import { syncSlideChrome } from './slide-chrome.js';
 
 const $ = id => document.getElementById(id);
@@ -34,7 +35,7 @@ function preferences() {
   }
 }
 
-export function createBoard({ getDeck, beforeChange, onChange, replaySaved, inform, saveShortcut, onSelection, onPreview }) {
+export function createBoard({ getDeck, beforeChange, onChange, replaySaved, inform, saveShortcut, onSelection, onPreview, saveNow = () => Promise.resolve() }) {
   const ui = preferences();
   const cards = $('slides');
   const stage = $('stage');
@@ -318,7 +319,9 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     if (row && section(slide) && (id === 'title' || field.element.matches('.no'))) {
       row.textContent = [slide.querySelector('.no')?.textContent.trim(), titleOf(slide)].filter(Boolean).join('　');
     }
-    const visible = frameField(card?.querySelector('iframe'), id);
+    const frame = card?.querySelector('iframe');
+    if (frame) frame.editedInPlace = true;
+    const visible = frameField(frame, id);
     if (visible && visible !== source) setFrameField(visible, id, value);
     if (chart) {
       syncChart(chart);
@@ -368,13 +371,15 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
         field.setAttribute('aria-label', '割合（0〜100%）');
         field.title = '割合を編集（0〜100%）';
         let originalValue;
-        field.addEventListener('focus', () => { originalValue = live.get(id)?.read(); });
+        // Read from the current slide: a frame can outlive a reload of the deck (see reload below).
+        const current = () => slideFields(getDeck().slides[position()]).find(item => item.id === id)?.read();
+        field.addEventListener('focus', () => { originalValue = current(); });
         field.addEventListener('blur', () => {
           if (percentage(field.textContent) === undefined) {
             updateField(position(), id, originalValue || '—', field);
             inform('割合は0〜100の数値で入力してください。');
           }
-          field.textContent = live.get(id)?.read() || '—';
+          field.textContent = current() || '—';
           syncChart(field.closest('[data-sc-chart]'));
         });
         field.addEventListener('keydown', event => {
@@ -394,6 +399,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       });
     }
     doc.addEventListener('keydown', keyNavigation);
+    comments.attach(frame, card);
     if (getDeck()?.author && onPreview) {
       onPreview(position());
       doc.fonts.ready.then(() => { if (frame.contentDocument === doc) onPreview(position()); });
@@ -431,7 +437,9 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     input.select();
   }
 
-  async function refreshPreviews(onlyNew = false) {
+  // reuse: keep a frame whose page is unchanged and was not edited in place, so page actions reload only the pages
+  // they touch. Callers outside the board (theme or asset changes) rebuild every frame.
+  async function refreshPreviews(onlyNew = false, { reuse = false } = {}) {
     const active = getDeck();
     const selector = onlyNew ? '.slide-card iframe:not([srcdoc])' : '.slide-card iframe';
     if (!active || !cards.querySelector(selector)) return;
@@ -440,9 +448,13 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     try {
       const prepared = await active.resources.bundle(active.document, active.source, { temporary: true, preview: true });
       if (active !== getDeck() || request !== version) return;
-      if (change !== active.change) return refreshPreviews(onlyNew);
+      if (change !== active.change) return refreshPreviews(onlyNew, { reuse });
+      const build = createPreviewBuilder(prepared);
       for (const frame of cards.querySelectorAll(selector)) {
-        frame.srcdoc = previewFrame(prepared, Number(frame.closest('.slide-card').dataset.index));
+        const html = build(Number(frame.closest('.slide-card').dataset.index));
+        if (reuse && !frame.editedInPlace && frame.getAttribute('srcdoc') === html) continue;
+        frame.editedInPlace = false;
+        frame.srcdoc = html;
       }
     } catch {
       if (active === getDeck() && request === version) inform('一部の素材をプレビューできませんでした。');
@@ -498,6 +510,8 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     }
     $('add-first-page').hidden = Boolean(slides.length);
     renderMessages();
+    comments.renderAllPins();
+    comments.renderList();
     renderMode();
     if (animate) {
       for (const card of cardBySlide.values()) {
@@ -511,7 +525,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
         });
       }
     }
-    refreshPreviews(onlyNew);
+    refreshPreviews(onlyNew, { reuse: true });
   }
 
   function renderMode() {
@@ -527,8 +541,18 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     $('shrink').disabled = single || ui.columns >= 5;
     $('page-navigation').hidden = !single;
     $('message-panel').hidden = !ui.panel;
-    $('open-panel').hidden = ui.panel;
+    syncPanelButton();
     markCurrent();
+  }
+
+  // One toggle in the top bar, so the open and close control stays in the same place.
+  function syncPanelButton() {
+    const button = $('open-panel');
+    const label = ui.panel ? button.dataset.closeLabel : button.dataset.openLabel;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.setAttribute('aria-expanded', String(ui.panel));
+    button.querySelector('.icon').className = 'icon ' + (ui.panel ? 'icon-panel-right-close' : 'icon-panel-right-open');
   }
 
   function markCurrent() {
@@ -684,6 +708,15 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     }
     if (editable) return;
     const key = event.key.toLowerCase();
+    if (key === 'c' && !event.metaKey && !event.ctrlKey && !event.altKey && !getDeck()?.author) {
+      event.preventDefault();
+      comments.setMode(!comments.isCommenting());
+      return;
+    }
+    if (event.key === 'Escape' && comments.isCommenting()) {
+      comments.setMode(false);
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === 'z' || (event.ctrlKey && key === 'y'))) {
       const redoing = event.shiftKey || key === 'y';
       if (!(redoing ? redoPage : undoPage).disabled) {
@@ -751,8 +784,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
   $('view-one').addEventListener('click', () => { unzoom(); ui.mode = 'one'; renderMode(); savePreferences(); });
   $('grow').addEventListener('click', () => { ui.columns = Math.max(1, ui.columns - 1); renderMode(); savePreferences(); });
   $('shrink').addEventListener('click', () => { ui.columns = Math.min(5, ui.columns + 1); renderMode(); savePreferences(); });
-  $('open-panel').addEventListener('click', showPanel);
-  $('close-panel').addEventListener('click', () => { ui.panel = false; renderMode(); savePreferences(); });
+  $('open-panel').addEventListener('click', () => { ui.panel = !ui.panel; renderMode(); savePreferences(); });
   $('previous').addEventListener('click', () => choose(current - 1));
   $('next').addEventListener('click', () => choose(current + 1));
   undoPage.addEventListener('click', () => replayPageAction('undo'));
@@ -763,8 +795,10 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     if (layoutPicker && !layoutPicker.options.contains(event.target) && !layoutPicker.anchor.contains(event.target)) closeLayoutPicker();
   });
   document.addEventListener('keydown', keyNavigation);
+  const comments = createCommentLayer({ getDeck, findCard, choose, beforeChange, onChange, inform, saveNow });
 
   return {
+    syncPanelButton,
     open(selection = 0) {
       closeLayoutPicker();
       if (pageLayouts(getDeck()).length) addFirst.setAttribute('aria-expanded', 'false');
@@ -773,10 +807,31 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
       measure.disconnect();
       cards.replaceChildren();
       cardBySlide.clear();
+      comments.reset();
       current = Math.max(0, Math.min(selection, getDeck().slides.length - 1));
       stage.scrollTop = 0;
       clearHistory();
       render();
+    },
+    // The same deck was changed on disk: keep the cards, scroll position and frames, and reload only the previews of
+    // pages that differ.
+    reload(selection = current) {
+      closeLayoutPicker();
+      unzoom();
+      const slides = getDeck().slides;
+      const existing = [...cards.querySelectorAll('.slide-card')];
+      cardBySlide.clear();
+      existing.forEach((card, index) => {
+        if (slides[index]) cardBySlide.set(slides[index], card);
+        else {
+          measure.unobserve(card.querySelector('.fr'));
+          card.remove();
+        }
+      });
+      current = Math.max(0, Math.min(selection, slides.length - 1));
+      clearHistory();
+      render();
+      markCurrent();
     },
     goToPage(index) {
       choose(index, true);
@@ -798,7 +853,7 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     clearHistory,
     syncUndo,
     refresh: render,
-    refreshPreviews,
+    refreshPreviews: onlyNew => refreshPreviews(onlyNew),
     updatePreviews(update) {
       for (const frame of cards.querySelectorAll('iframe[srcdoc]')) {
         if (frame.contentDocument?.querySelector('section.slide')) update(frame.contentDocument, Number(frame.closest('.slide-card').dataset.index));

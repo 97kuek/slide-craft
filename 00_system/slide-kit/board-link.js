@@ -1,11 +1,10 @@
 // スライド HTML をブラウザで開いたときに、右上に「ボードで開く」を出す（画面だけ。印刷と PDF には出ない）。
-// 押すとSlide Craft（127.0.0.1:47615。押したときに起動する）のボードに移る。
+// 押すと手元の保存用サーバ（127.0.0.1:47615）のボードに移る。
 (() => {
   if (window.top !== window) return;   // ボードの中の縮小表示では出さない
   const PORT = '47615';
   let url;
   if (location.protocol === 'file:') url = `http://127.0.0.1:${PORT}/?f=` + encodeURIComponent(decodeURIComponent(location.pathname));
-  else if (location.port === PORT && location.pathname.startsWith('/w/')) url = '/?w=' + encodeURIComponent(decodeURIComponent(location.pathname.slice(3)));
   else return;
   const add = () => {
     const st = document.createElement('style');

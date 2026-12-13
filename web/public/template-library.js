@@ -34,8 +34,8 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
   const editStatus = $('template-edit-status');
   const assetPicker = $('template-assets');
   const assetName = $('template-assets-name');
-  const code = $('template-html');
-  const drawer = $('template-code-drawer');
+  // The template's HTML, kept as the third field next to the name and description. The CLI edits it; the board has no editor for it.
+  const code = { id: 'template-html', value: '', readOnly: false };
   const part = $('template-part');
   const imagePicker = $('template-image');
   const addPart = $('add-template-part');
@@ -49,14 +49,14 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
   const commonScope = $('template-common-scope');
   const commonFields = [...form.querySelectorAll('[data-common-key]')];
   const commonReset = [...form.querySelectorAll('[data-common-reset]')];
-  const commonIndicators = Object.fromEntries([...form.querySelectorAll('[data-common-panel]')]
-    .map(panel => [panel.dataset.commonPanel, panel.querySelector('.common-value')]));
   const logoFile = $('template-logo-file');
   const fields = [$('template-name'), $('template-description'), code];
   const controls = [...form.querySelectorAll('button'), close, $('new-template'), $('template-file'),
     $('register-template'), assetPicker, imagePicker];
   const read = () => Object.fromEntries(fields.map(field => [field.id.slice('template-'.length), field.value]));
   let builtIn = [];
+  let labels = {};
+  const labeled = item => labels[item.id] ? { ...item, ...labels[item.id] } : item;
   let current = null;
   let baseline = null;
   let busy = false;
@@ -64,8 +64,6 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
   let sourceName = '';
   let sourceFiles = [];
   let draft = null;
-  let htmlTimer;
-  let pendingHtml = false;
   const selectedSlide = () => draft?.slides[board.currentIndex()];
 
   function isDirty() {
@@ -76,7 +74,7 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
 
   function refreshState() {
     if (!draft) return;
-    const blocked = busy || pendingHtml;
+    const blocked = busy;
     draft.blocked = blocked;
     $('stage').inert = blocked;
     addPart.disabled = part.disabled = movePart.disabled = blocked || !draft.slides.length;
@@ -121,21 +119,19 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
     library.hidden = registering;
     form.hidden = !author && !registering;
     $('template-theme').hidden = $('template-common-parts').hidden = !author;
+    // The name and description are asked when a template is created and changed from the list, not while editing it.
+    $('template-details').hidden = author;
     $('template-insert-panel').hidden = !author;
     heading.textContent = registering ? 'テンプレートHTMLを登録' : 'テンプレート設定';
     close.title = registering ? 'テンプレート設定へ戻る' : 'マイ資料へ戻る';
     close.setAttribute('aria-label', close.title);
     if (author) inspector.append(form);
-    else {
-      registration.prepend(form);
-      drawer.open = false;
-    }
+    else registration.prepend(form);
   }
 
   function openDraft(parsed, selection) {
     const assets = templateResources();
     draft = { ...parsed, ...assets, change: 0, author: true };
-    pendingHtml = false;
     $('template-layout-compatibility').hidden = Boolean(draft.document.head.querySelector('meta[name="slide-craft-layout"][content="variables-v1"]'));
     const values = readTemplateTheme(draft.document);
     for (const field of themeFields) {
@@ -151,7 +147,6 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
 
   function edit(record, importedName = '', selection = 0) {
     const parsed = importedName ? null : openDocument(record.html);
-    clearTimeout(htmlTimer);
     current = record.id ? record : null;
     sourceName = importedName;
     sourceFiles = [];
@@ -167,9 +162,7 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
   }
 
   function showList() {
-    clearTimeout(htmlTimer);
     draft = null;
-    pendingHtml = false;
     setStage('list');
     status.textContent = '';
   }
@@ -217,6 +210,14 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
         openDeck(html, 'サンプル.html', { source });
       }
       if (item.example) actions.append(control('サンプル', 'arrow-right', () => create(true)));
+      const rename = document.createElement('button');
+      rename.type = 'button';
+      rename.className = 'icon-control template-rename';
+      rename.title = '名前と説明を変更';
+      rename.setAttribute('aria-label', item.name + 'の名前と説明を変更');
+      rename.append(icon('pencil'));
+      rename.addEventListener('click', () => editLabel(row, info, item));
+      actions.append(rename);
       if (item.personal) actions.append(control('編集', 'file-pen-line', async () => edit(await api(path + '/' + item.id))));
       actions.append(control(item.name + 'で新規作成', 'plus', () => create(false), true));
       row.append(info, actions);
@@ -224,9 +225,52 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
     }));
   }
 
+  // The name and description turn into fields; Enter saves both, Esc or leaving them keeps the old ones.
+  function editLabel(row, info, item, create) {
+    const box = document.createElement('div');
+    box.className = 'template-label';
+    const name = document.createElement('input');
+    Object.assign(name, { type: 'text', value: item.name, maxLength: 80, autocomplete: 'off', placeholder: 'テンプレート名' });
+    name.setAttribute('aria-label', 'テンプレート名');
+    const description = document.createElement('input');
+    Object.assign(description, { type: 'text', value: item.description ?? '', maxLength: 180, autocomplete: 'off', placeholder: '説明' });
+    description.setAttribute('aria-label', '説明');
+    box.append(name, description);
+    let done = false;
+    const finish = async commit => {
+      if (done) return;
+      done = true;
+      const values = { name: name.value.trim(), description: description.value.trim() };
+      if (create) return create(commit && values.name ? values : null);
+      if (!commit || !values.name || (values.name === item.name && values.description === (item.description ?? ''))) {
+        box.replaceWith(info);
+        return;
+      }
+      box.inert = true;
+      try {
+        const saved = await api('/api/template-labels/' + item.id, 'PUT', values);
+        if (!item.personal) labels = { ...labels, [item.id]: { name: saved.name, description: saved.description } };
+        await refresh();
+        status.textContent = 'テンプレート名と説明を変更しました。';
+      } catch (error) {
+        box.replaceWith(info);
+        status.textContent = error.message;
+      }
+    };
+    box.addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+      else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    });
+    box.addEventListener('focusout', event => { if (!box.contains(event.relatedTarget)) finish(false); });
+    info.replaceWith(box);
+    name.focus();
+    name.select();
+  }
+
   async function refresh() {
     const personal = await api(path);
-    render([...builtIn, ...personal.map(item => ({
+    render([...builtIn.map(labeled), ...personal.map(item => ({
       ...item, personal: true, starter: path + '/' + item.id + '/html', theme: '', stylesheets: [], assets: [],
     }))]);
   }
@@ -253,7 +297,19 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
     event.preventDefault();
     event.returnValue = '';
   });
-  $('new-template').addEventListener('click', () => edit({ html: starterTemplate() }));
+  $('new-template').addEventListener('click', () => {
+    const open = $('templates').querySelector('.template-new');
+    if (open) return open.querySelector('input').focus();
+    const row = document.createElement('article');
+    row.className = 'template-row template-new';
+    const info = document.createElement('div');
+    row.append(info);
+    $('templates').prepend(row);
+    editLabel(row, info, { name: '', description: '' }, values => {
+      row.remove();
+      if (values) edit({ html: starterTemplate(), ...values });
+    });
+  });
   $('template-file').addEventListener('change', event => {
     const [file] = event.target.files;
     event.target.value = '';
@@ -295,27 +351,14 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
     refreshState();
   }
 
-  code.addEventListener('input', () => {
-    if (!draft) return;
-    clearTimeout(htmlTimer);
-    pendingHtml = true;
-    refreshState();
-    htmlTimer = setTimeout(() => {
-      try {
-        const parsed = openDocument(code.value);
-        openDraft(parsed, board.currentIndex());
-        editStatus.textContent = '';
-      } catch (error) {
-        editStatus.textContent = error.message;
-      }
-    }, 180);
-  });
   for (const field of fields.slice(0, 2)) field.addEventListener('input', refreshState);
   function updateRange(field) {
     const unit = field.dataset.templateTheme === 'textSize' ? '%' : ' px';
     const value = field.value + unit;
     field.closest('label').querySelector('output').value = value;
     field.setAttribute('aria-valuetext', value);
+    const span = Number(field.max) - Number(field.min);
+    field.style.setProperty('--fill', (span ? (Number(field.value) - Number(field.min)) / span * 100 : 0) + '%');
   }
 
   for (const field of themeFields) {
@@ -398,10 +441,6 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
     $('template-logo-options').hidden = !values.logo.enabled || !values.logo.asset;
     $('template-bar-options').hidden = values.bar.kind === 'none';
     $('template-footer-text').hidden = !values.footer.enabled;
-    commonIndicators.number.textContent = values.number.enabled ? '表示中' : '';
-    commonIndicators.logo.textContent = values.logo.enabled && values.logo.asset ? '表示中' : '';
-    commonIndicators.bar.textContent = { line: '線', band: '帯' }[values.bar.kind] ?? '';
-    commonIndicators.footer.textContent = values.footer.enabled && values.footer.text ? '表示中' : '';
     form.querySelector('[data-common-group="bar"][data-common-key="size"]').max = values.bar.kind === 'line' ? 8 : 36;
     for (const field of commonFields) {
       const value = values[field.dataset.commonGroup][field.dataset.commonKey];
@@ -438,7 +477,7 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
   for (const button of commonReset) {
     button.addEventListener('click', () => {
       changeCommon(button.dataset.commonReset, null);
-      button.closest('details').querySelector('summary').focus();
+      button.closest('.common-panel').querySelector('input, select').focus();
     });
   }
   logoFile.addEventListener('change', async () => {
@@ -580,7 +619,9 @@ export function setupTemplates({ api, onTemplates, openDeck, createFromTemplate,
       const response = await fetch('/slide-kit/templates.json');
       if (!response.ok) throw new Error('テンプレートを読み込めませんでした。');
       builtIn = await response.json();
-      render(builtIn);
+      try { labels = await api('/api/template-labels'); }
+      catch { labels = {}; }
+      render(builtIn.map(labeled));
       try { await refresh(); }
       catch (error) { status.textContent = error.message; }
     },

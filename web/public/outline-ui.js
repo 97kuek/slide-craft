@@ -47,6 +47,9 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
   const retry = $('retry-outline-save');
   const undoPage = $('undo-outline-page');
   const templateChoice = $('outline-template');
+  const folderChoice = $('outline-folder');
+  const folderMemory = 'storyboard-outline-folder';
+  let folders = [];
   const list = $('outline-drafts');
   const draftPath = '/api/outline-drafts';
   let active;
@@ -180,6 +183,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     showSaveStatus();
     refreshControls();
     try {
+      await loadFolders();
       if (!discard && previous && previous.id !== id) await saveNow(previous);
       if (!id) {
         active = newSession(crypto.randomUUID(), { template: templateId });
@@ -219,10 +223,27 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     cli.disabled = locked;
     undoPage.hidden = !active?.deletedPage;
     undoPage.disabled = locked;
-    $('outline-template-choice').hidden = getTemplates().length < 2;
+    // Show the choice even with one template, so the person can see which template the deck will use.
+    $('outline-template-choice').hidden = getTemplates().length === 0;
     draft.inert = !!locked;
     input.readOnly = name.readOnly = !!locked;
     templateChoice.disabled = locked;
+    folderChoice.disabled = locked || folderChoice.dataset.picking === 'true';
+  }
+
+  // Where the deck is created: the board's own storage (''), or a folder the person picked in Finder.
+  function renderFolders(selected = localStorage.getItem(folderMemory) ?? '') {
+    const usable = folders.filter(folder => folder.available);
+    folderChoice.replaceChildren(new Option('マイ資料', ''),
+      ...usable.map(folder => new Option(folder.label, folder.key)), new Option('フォルダを選ぶ…', 'pick'));
+    folderChoice.value = usable.some(folder => folder.key === selected) ? selected : '';
+    folderChoice.dataset.current = folderChoice.value;
+  }
+
+  async function loadFolders() {
+    try { folders = (await api('/api/folders')).folders ?? []; }
+    catch { folders = []; }
+    renderFolders();
   }
 
   function renderHistory(session) {
@@ -332,7 +353,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
       const filename = title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 90).trim() || '資料';
       if (!dialog.open) return;
       const html = outlineDocument(await response.text(), session.pages, title);
-      await openDeck(html, filename + '.html', template.starter);
+      await openDeck(html, filename + '.html', template.starter, folderChoice.value || null);
       dialog.close();
     } catch (error) {
       status.textContent = error.message;
@@ -393,6 +414,30 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
     active.input = input.value;
     refreshControls();
     queueSave(active);
+  });
+  folderChoice.addEventListener('change', async () => {
+    const previous = folderChoice.dataset.current ?? '';
+    if (folderChoice.value !== 'pick') {
+      localStorage.setItem(folderMemory, folderChoice.value);
+      folderChoice.dataset.current = folderChoice.value;
+      return;
+    }
+    folderChoice.dataset.picking = 'true';
+    refreshControls();
+    status.textContent = 'Finderの画面で保存先のフォルダを選んでください。';
+    try {
+      const result = await api('/api/folders/pick', 'POST', {});
+      folders = result.folders ?? folders;
+      if (result.key) localStorage.setItem(folderMemory, result.key);
+      renderFolders(result.key ?? previous);
+      status.textContent = '';
+    } catch (error) {
+      renderFolders(previous);
+      status.textContent = error.message;
+    } finally {
+      delete folderChoice.dataset.picking;
+      refreshControls();
+    }
   });
   templateChoice.addEventListener('change', () => {
     active.template = templateChoice.value;

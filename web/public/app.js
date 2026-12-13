@@ -1,5 +1,7 @@
 import { compareEdits, resolveConflicts } from './merge-edits.js';
 import { openDocument, presentationFrame, serialize } from './document.js';
+import { stripNotes } from './notes.js';
+import { api } from './api.js';
 import { createBoard, icon } from './board.js';
 import { createResources } from './resources.js';
 import { setupOutline } from './outline-ui.js';
@@ -40,22 +42,6 @@ function inform(message, actionLabel, action) {
   notice.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { notice.hidden = true; }, 5500);
-}
-
-async function api(path, method = 'GET', body, { keepalive = false } = {}) {
-  const options = { method, keepalive };
-  if (body !== undefined) {
-    options.headers = { 'content-type': 'application/json' };
-    options.body = JSON.stringify(body);
-  }
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(data.error || '通信に失敗しました。');
-    error.status = response.status;
-    throw error;
-  }
-  return data;
 }
 
 function show(id) {
@@ -100,9 +86,64 @@ async function refreshDrafts() {
   }
 }
 
+// The deck name in the top bar doubles as a rename field. It shows the name without the .html extension.
+function showDeckName(name, editable) {
+  const field = $('deck-name');
+  field.value = field.dataset.name = String(name ?? '').replace(/\.html?$/i, '');
+  field.readOnly = !editable;
+  field.title = editable ? 'クリックして資料名を変更' : '';
+}
+
+async function renameDeck() {
+  const field = $('deck-name');
+  const active = deck;
+  const value = field.value.trim();
+  if (templateBoard || !active || field.readOnly) return;
+  if (!value || value === field.dataset.name) {
+    field.value = field.dataset.name;
+    return;
+  }
+  if (!active.id) {
+    active.name = value + '.html';
+    showDeckName(active.name, true);
+    return;
+  }
+  field.readOnly = true;
+  try {
+    if (active.saving) await active.saving;
+    if (active.dirty) await saveDraft(active);
+    const saved = await api('/api/decks/' + encodeURIComponent(active.id) + '/rename', 'POST', { name: value });
+    Object.assign(active, {
+      id: saved.id, name: saved.name, path: saved.path, revision: saved.revision,
+      source: saved.source ?? '/' + saved.name, canUndo: Boolean(saved.canUndo), canRedo: Boolean(saved.canRedo),
+    });
+    if (deck !== active) return;
+    showDeckName(saved.name, true);
+    setDeckLink(active);
+    board.syncUndo();
+    inform('資料名を変更しました。');
+  } catch (error) {
+    if (deck === active) showDeckName(active.name, true);
+    inform(error.message);
+  }
+}
+
+$('deck-name').addEventListener('keydown', event => {
+  if (event.isComposing) return;
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    event.currentTarget.blur();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    event.currentTarget.value = event.currentTarget.dataset.name;
+    event.currentTarget.blur();
+  }
+});
+$('deck-name').addEventListener('change', () => { renameDeck(); });
+
 function clearDeckLink() {
   const link = new URL(location.href);
-  for (const key of ['deck', 'f', 'w', 'view']) link.searchParams.delete(key);
+  for (const key of ['deck', 'f', 'view']) link.searchParams.delete(key);
   history.replaceState(history.state, '', link);
 }
 
@@ -138,8 +179,8 @@ function loadSavedDeck(id, sourcePptx = null) {
   });
 }
 
-function loadSource(value, key = 'f') {
-  return openLatest(() => api('/api/source-file?' + new URLSearchParams({ [key]: value })));
+function loadSource(value) {
+  return openLatest(() => api('/api/source-file?' + new URLSearchParams({ f: value })));
 }
 
 function renderDrafts() {
@@ -171,16 +212,56 @@ function renderDrafts() {
     remove.setAttribute('aria-label', draft.name + 'を削除');
     remove.title = '資料を削除';
     remove.append(icon('trash-2'));
+    const rename = button(null, () => editDraftName(row, open, draft), 'ib');
+    rename.setAttribute('aria-label', draft.name + 'の名前を変更');
+    rename.title = '名前を変更';
+    rename.append(icon('pencil'));
     row.append(open);
     if (draft.direct) {
       open.title = draft.path;
       const details = [draft.folder || '作業フォルダ', draft.count + '枚'];
-      row.append(element('span', details.join(' · '), 'lb source-details'), updated);
+      row.append(element('span', details.join(' · '), 'lb source-details'), updated, rename);
     } else {
-      row.append(updated, remove);
+      row.append(updated, rename, remove);
     }
     return row;
   }));
+}
+
+// Renames a deck from the list: the name turns into a field; Enter renames the file, Esc or leaving the field keeps it.
+function editDraftName(row, open, draft) {
+  const current = draft.name.replace(/\.html?$/i, '');
+  const field = element('input', null, 'draft-name');
+  Object.assign(field, { type: 'text', value: current, maxLength: 70, spellcheck: false, autocomplete: 'off' });
+  field.setAttribute('aria-label', '資料名');
+  let done = false;
+  const finish = async commit => {
+    if (done) return;
+    done = true;
+    const value = field.value.trim();
+    if (!commit || !value || value === current) {
+      field.replaceWith(open);
+      return;
+    }
+    field.disabled = true;
+    try {
+      await api('/api/decks/' + encodeURIComponent(draft.id) + '/rename', 'POST', { name: value });
+      inform('資料名を変更しました。');
+      await refreshDrafts();
+    } catch (error) {
+      field.replaceWith(open);
+      inform(error.message);
+    }
+  };
+  field.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  field.addEventListener('blur', () => finish(false));
+  open.replaceWith(field);
+  field.focus();
+  field.select();
 }
 
 function loadDeck(html, name, values = {}) {
@@ -196,7 +277,6 @@ function loadDeck(html, name, values = {}) {
     path: values.path,
     projectRoot: values.projectRoot,
     direct: Boolean(values.direct),
-    legacy: Boolean(values.legacy),
     canUndo: Boolean(values.canUndo),
     canRedo: Boolean(values.canRedo),
     change: 0,
@@ -205,7 +285,7 @@ function loadDeck(html, name, values = {}) {
     sourcePptx: values.file ? { file: values.file, originals: parsed.slides.map(slide => slide.outerHTML) } : values.sourcePptx ?? null,
   };
   setBoardContext(null);
-  $('deck-name').textContent = name;
+  showDeckName(name, true);
   show('editor');
   board.open(values.selection);
   setDeckLink(deck);
@@ -218,6 +298,7 @@ const board = createBoard({
   beforeChange: () => { if (!templateBoard) flushEdits(); },
   onChange: options => templateBoard ? templateLibrary.syncDraft() : changed(options),
   replaySaved: replayDeck, inform, saveShortcut,
+  saveNow: () => deck?.id && !templateBoard ? saveDraft(deck) : Promise.resolve(),
   onSelection: () => { if (templateBoard) templateLibrary.refreshSelection(); },
   onPreview: () => { if (templateBoard) templateLibrary.checkLayout(); },
 });
@@ -226,7 +307,7 @@ function setBoardContext(template) {
   templateBoard = template;
   const author = Boolean(template);
   $('messages').hidden = author;
-  $('template-inspector').hidden = $('template-code-drawer').hidden = !author;
+  $('template-inspector').hidden = !author;
   $('editor-panel-title').textContent = author ? 'テンプレート設定' : 'メッセージライン';
   $('export').hidden = author;
   $('stage').inert = false;
@@ -235,13 +316,14 @@ function setBoardContext(template) {
     ['back', author ? 'テンプレート設定へ戻る' : '‹ マイ資料', author ? 'テンプレート設定へ戻る' : 'マイ資料へ戻る'],
     ['save', author ? 'テンプレートを保存' : 'マイ資料に保存'],
     ['reload-deck', author ? 'CLIの変更を読み込む' : '元のPowerPointを保持して開き直す'],
-    ['open-panel', author ? 'テンプレート設定を開く' : 'メッセージラインを開く'],
-    ['close-panel', author ? 'テンプレート設定を閉じる' : 'メッセージラインを閉じる'],
   ];
   for (const [id, label, title = label] of labels) {
     $(id).setAttribute('aria-label', label);
     $(id).title = id === 'save' ? title + '（⌘S / Ctrl+S）' : title;
   }
+  const panelName = author ? 'テンプレート設定' : 'メッセージライン';
+  Object.assign($('open-panel').dataset, { openLabel: panelName + 'を開く', closeLabel: panelName + 'を閉じる' });
+  board.syncPanelButton();
   $('save').disabled = false;
   $('cli-deck').disabled = false;
 }
@@ -249,8 +331,9 @@ function setBoardContext(template) {
 function showSaveState() {
   if (!deck) return;
   const state = $('deck-state');
-  state.textContent = deck.saving ? '保存中…' : deck.saveBlocked ? '保存を確認してください' :
-    deck.dirty ? '未保存の変更' : deck.direct ? '元のHTMLに保存済み' : deck.id ? 'マイ資料に保存済み' : '';
+  // Saving is automatic, so the bar only speaks up when a save needs the user's attention.
+  state.dataset.state = deck.saving ? 'saving' : deck.saveBlocked ? 'blocked' : deck.dirty ? 'dirty' : deck.id || deck.direct ? 'saved' : '';
+  state.textContent = deck.saveBlocked ? '保存を確認してください' : '';
   $('reload-deck').hidden = !deck.path || !deck.sourcePptx;
   board.syncUndo();
 }
@@ -312,7 +395,7 @@ function saveDraft(active, manual = false) {
         const merged = openDocument(merge.resolve(choices), { direct: active.direct });
         Object.assign(active, merged, { revision: latest.revision, baseline: diskHtml, queued: snapshot });
         document = merged.document.cloneNode(true);
-        board.open(board.currentIndex());
+        board.reload();
       }
     }
     active.baseline = serialize(document);
@@ -320,7 +403,7 @@ function saveDraft(active, manual = false) {
     Object.assign(active, saved, { saveBlocked: false });
     if (active.change === snapshot) active.dirty = false;
     if (deck === active) {
-      $('deck-name').textContent = saved.name;
+      if (document.activeElement !== $('deck-name')) showDeckName(saved.name, true);
       if (initial) {
         board.clearHistory();
         setDeckLink(active);
@@ -375,6 +458,33 @@ function saveShortcut(event) {
 const slideView = $('slide-view-dialog');
 const slideViewFrame = $('slide-view-frame');
 const slideViewStatus = $('slide-view-status');
+// Changes made outside the board (Claude Code, Codex, an editor) show up without a reload, as long as the board
+// has nothing unsaved and nobody is typing. Unsaved board edits are merged on the next save instead.
+async function followDisk() {
+  const active = deck;
+  if (!active?.id || templateBoard || document.hidden || active.dirty || active.saving || active.saveBlocked) return;
+  const typing = document.activeElement?.closest?.('input, textarea, [contenteditable]') ||
+    document.querySelector('#slides iframe:focus') || !$('note-editor').hidden;
+  if (typing) return;
+  try {
+    const { revision } = await api('/api/decks/' + encodeURIComponent(active.id) + '/revision');
+    if (revision === active.revision || deck !== active || active.dirty || active.saving) return;
+    const latest = await api('/api/decks/' + encodeURIComponent(active.id));
+    if (deck !== active || active.dirty || active.saving) return;
+    const parsed = openDocument(latest.html, { direct: active.direct });
+    Object.assign(active, parsed, {
+      revision: latest.revision, baseline: serialize(parsed.document),
+      canUndo: Boolean(latest.canUndo), canRedo: Boolean(latest.canRedo), change: active.change + 1,
+    });
+    board.reload();
+    board.syncUndo();
+  } catch {
+    // The file may be mid-write or gone; the next check or save reports real problems.
+  }
+}
+setInterval(followDisk, 2000);
+document.addEventListener('visibilitychange', followDisk);
+
 let slideViewRequest = 0;
 
 async function openSlideView() {
@@ -387,7 +497,7 @@ async function openSlideView() {
   try {
     const prepared = await active.resources.bundle(active.document, active.source, { temporary: true, preview: true });
     if (!slideView.open || request !== slideViewRequest || active !== activeBoard()) return;
-    slideViewFrame.srcdoc = presentationFrame(prepared);
+    slideViewFrame.srcdoc = presentationFrame(stripNotes(prepared));
     slideViewFrame.hidden = false;
     slideViewStatus.textContent = '';
   } catch {
@@ -433,7 +543,7 @@ async function exportDeck(format) {
       blob = await exportOriginalPowerPoint(active.sourcePptx, active.slides);
     }
     if (!blob) {
-      const output = await active.resources.bundle(active.document, active.source, { temporary: format !== 'html' });
+      const output = stripNotes(await active.resources.bundle(active.document, active.source, { temporary: format !== 'html' }));
       if (format === 'html') blob = new Blob([serialize(output)], { type: 'text/html;charset=utf-8' });
       else {
         const { exportSlides } = await import('./slide-export.js');
@@ -469,11 +579,10 @@ async function startWorkspace() {
   const outlineId = link.searchParams.get('outline');
   const deckId = link.searchParams.get('deck');
   const file = link.searchParams.get('f');
-  const relativeFile = link.searchParams.get('w');
   if (outlineId) {
     await outline.open(outlineId);
-  } else if (file || relativeFile) {
-    const opened = await loadSource(file || relativeFile, file ? 'f' : 'w');
+  } else if (file) {
+    const opened = await loadSource(file);
     if (opened && link.searchParams.get('view') === '1') await openSlideView();
   } else if (deckId) {
     await loadSavedDeck(deckId);
@@ -543,12 +652,6 @@ $('workspace').addEventListener('drop', event => {
   report(() => openFile(file));
 });
 
-$('asset-folder').addEventListener('change', event => {
-  deck.resources.addFiles(event.target.files);
-  event.target.value = '';
-  changed();
-  board.refreshPreviews();
-});
 $('save').addEventListener('click', () => {
   if (templateBoard) templateLibrary.submit();
   else report(() => saveDraft(deck, true));
@@ -577,7 +680,7 @@ const templateLibrary = setupTemplates({
     $('stage').scrollTop = scroll;
   },
   updateAuthor({ name, status, busy, canReload }) {
-    $('deck-name').textContent = name;
+    showDeckName(name, false);
     $('deck-state').textContent = status;
     $('save').disabled = $('cli-deck').disabled = busy;
     $('reload-deck').hidden = !canReload;
@@ -604,8 +707,6 @@ function showCliCopied(button, copied) {
 
 function openCliGuide(path, projectRoot) {
   cliGuideVersion++;
-  $('cli-versions').hidden = true;
-  $('cli-versions').open = false;
   cliPath = path;
   for (const button of [copyCliCommand, copyCliPath]) {
     clearTimeout(copyTimers.get(button));
@@ -624,11 +725,13 @@ function openCliGuide(path, projectRoot) {
   cliGuide.showModal();
 }
 
-function openOutlineDeck(html, name, source) {
+function openOutlineDeck(html, name, source, folder) {
   return openLatest(async () => {
     const { document } = openDocument(html);
     const output = await createResources(templates).bundle(document, source, { keepTheme: true, onDisk: true });
     const savedHtml = serialize(output);
+    // A folder picked in the outline dialog gets a regular HTML file there, edited in place like any original file.
+    if (folder) return api('/api/source-files', 'POST', { folder, name, html: savedHtml });
     const saved = await api('/api/decks', 'POST', { html: savedHtml, name });
     return { ...saved, html: savedHtml };
   });
@@ -645,36 +748,8 @@ async function openDeckCli() {
     return;
   }
   if (active.dirty || active.saving) await saveDraft(active);
-  if (active !== deck || templateBoard) return;
-  const path = '/api/decks/' + active.id;
-  const history = await api(path + '/checkpoints', 'POST', {});
   if (active !== deck || templateBoard || cliGuide.open) return;
   openCliGuide(active.path, active.projectRoot);
-  const panel = $('cli-versions');
-  panel.hidden = false;
-  const list = panel.querySelector('ul');
-  list.replaceChildren();
-  for (const version of history.versions) {
-    const row = element('li');
-    const date = new Date(version.date).toLocaleString('ja-JP');
-    row.append(element('time', date));
-    if (version.revision === history.revision) row.append(element('small', '現在の版'));
-    else {
-      const restore = button('復元', async () => {
-        if (!window.confirm(date + ' の版に戻しますか？ 現在の版も保存されます。')) return;
-        restore.disabled = true;
-        try {
-          const restored = await api(path + '/restore', 'POST', { key: version.key, revision: history.revision });
-          cliGuide.close();
-          loadDeck(restored.html, restored.name, { ...restored, selection: board.currentIndex(), sourcePptx: active.sourcePptx });
-          inform('選択した版に戻しました。');
-        } catch (error) { $('cli-copy-error').textContent = error.message; }
-        finally { restore.disabled = false; }
-      }, 'quiet');
-      row.append(restore);
-    }
-    list.append(row);
-  }
 }
 $('cli-deck').addEventListener('click', () => {
   if (templateBoard) templateLibrary.editWithCli();

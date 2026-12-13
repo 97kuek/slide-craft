@@ -15,8 +15,8 @@ async function files(directory) {
 const boardIcons = [
   'arrow-left', 'arrow-right', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'circle-check', 'clock', 'copy',
   'download', 'file-pen-line', 'folder-open', 'folder-plus', 'grip-vertical', 'info', 'layout-grid', 'lightbulb',
-  'maximize-2', 'minimize-2', 'minus', 'panel-right-close',
-  'panel-right-open', 'plus', 'presentation', 'redo-2', 'refresh-cw', 'save', 'settings', 'square', 'terminal',
+  'maximize-2', 'minimize-2', 'mouse-pointer-2', 'minus', 'panel-right-close',
+  'panel-right-open', 'pencil', 'plus', 'presentation', 'redo-2', 'refresh-cw', 'save', 'send', 'settings', 'square', 'terminal',
   'target', 'trash-2', 'triangle-alert', 'undo-2', 'users', 'x',
 ];
 

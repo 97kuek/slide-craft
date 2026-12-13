@@ -70,8 +70,8 @@ test('outlines and named templates survive restarting the local server', async t
   assert.equal(JSON.parse(await readFile(saved.path)).title, outline.title);
   assert.equal((await app.send(outlinePath, 'PUT', outline)).status, 409);
   const template = { name: ' 研究室 ', description: ' 進捗共有 ', html: '<section class="slide">研究</section>' };
-  for (const invalid of [{ ...template, name: ' ' }, { ...template, description: ' ' },
-    { name: template.name, html: template.html }]) {
+  for (const invalid of [{ ...template, name: ' ' }, { ...template, description: 'x'.repeat(181) },
+    { description: template.description, html: template.html }]) {
     assert.equal((await app.send('/api/templates', 'POST', invalid)).status, 400);
   }
   const created = await app.send('/api/templates', 'POST', template);
@@ -82,10 +82,15 @@ test('outlines and named templates survive restarting the local server', async t
   assert.equal(name, '研究室');
   assert.equal(description, '進捗共有');
   const templatePath = '/api/templates/' + id;
-  assert.equal((await app.send(templatePath, 'PUT', { ...template, description: '', revision })).status, 400);
+  assert.equal((await app.send(templatePath, 'PUT', { ...template, name: '', revision })).status, 400);
+  // Name and description change on their own; built-in templates keep theirs as an override.
+  assert.equal((await app.send('/api/template-labels/' + id, 'PUT', { name: '研究室', description: '進捗共有' })).status, 200);
+  assert.equal((await app.send('/api/template-labels/neoai', 'PUT', { name: '社内', description: '' })).status, 200);
+  assert.equal((await app.send('/api/template-labels/neoai', 'PUT', { name: ' ', description: '' })).status, 400);
   await app.restart();
   assert.equal((await (await app.get(outlinePath)).json()).pages[0].title, '背景');
   assert.deepEqual(await (await app.get('/api/templates')).json(), [{ id, name, description }]);
+  assert.deepEqual(await (await app.get('/api/template-labels')).json(), { neoai: { name: '社内', description: '' } });
   const source = await app.get(templatePath + '/html');
   assert.equal(source.headers.get('content-type'), 'text/plain; charset=utf-8');
   assert.equal(await source.text(), template.html);
@@ -128,11 +133,8 @@ test('original links, project assets, scoped writes and undo work on the source 
   const list = await (await app.get('/api/source-files')).json();
   assert.equal(list.decks.length, 1);
   assert.equal(list.decks[0].count, 2);
-  const oldList = await (await app.get('/list')).json();
-  assert.equal(oldList[0].n, 2);
   assert.equal(await (await app.get('/ping')).text(), 'storyboard');
-  const rel = '検証資料/deck.html';
-  const params = '?' + new URLSearchParams({ w: rel });
+  const params = '?' + new URLSearchParams({ f: path });
   const original = await (await app.get('/api/source-file' + params)).json();
   assert.equal(original.path, path);
   const sourceUrl = '/api/decks/' + original.id;
@@ -145,14 +147,12 @@ test('original links, project assets, scoped writes and undo work on the source 
   const saved = await (await app.send(sourceUrl, 'PUT', { html: changed, revision: original.revision })).json();
   assert.equal(saved.canUndo, true);
   assert.equal(await readFile(path, 'utf8'), source.replace('先頭', '変更済み'));
-  const legacy = await (await app.get('/deck' + params)).json();
-  assert.equal(legacy.mtime, saved.revision);
-  const oldMove = await app.send('/deck/op' + params, 'POST', { op: 'move', i: 1, j: 0, n: 2, mtime: legacy.mtime });
-  assert.equal(oldMove.status, 200);
-  const moved = await oldMove.json();
-  assert.match(moved.html, /次のページ[\s\S]*変更済み/);
+  const movedResponse = await app.send(sourceUrl, 'PUT', { html: second + first.replace('先頭', '変更済み'), revision: saved.revision });
+  assert.equal(movedResponse.status, 200);
+  const moved = await movedResponse.json();
+  assert.match(await readFile(path, 'utf8'), /次のページ[\s\S]*変更済み/);
   const undo = sourceUrl + '/undo';
-  const reverted = await (await app.send(undo, 'POST', { revision: moved.mtime })).json();
+  const reverted = await (await app.send(undo, 'POST', { revision: moved.revision })).json();
   assert.match(reverted.html, /変更済み[\s\S]*次のページ/);
   assert.equal((await app.send(undo, 'POST', { revision: reverted.revision })).status, 200);
   assert.equal(await readFile(path, 'utf8'), source);
@@ -160,35 +160,20 @@ test('original links, project assets, scoped writes and undo work on the source 
   assert.equal((await app.send(sourceUrl, 'PUT', { html: changed, revision: reverted.revision })).status, 409);
 });
 
-test('embedded STORYBOARD JSON stays editable by the old and new interfaces', async t => {
+test('old storyboard formats and URLs are no longer served', async t => {
   const app = await harness(t);
   const path = join(app.project, '骨子.html');
-  const meta = { id: 'sb123', title: '発表', client: '研究室', date: '2027/01/01', purpose: '目的' };
-  const pages = [{ id: 'p000', layout: 'cover' }, { id: 'p001', layout: 'body',
-    title: 'はじめに', message: '主張', content: '中身', memo: '手元のメモ' }];
-  const head = '<!doctype html><title>骨子</title><script type="application/json" id="sb-data">';
-  const tail = '</script><!--既存のファイル構造-->';
-  const original = head + JSON.stringify({ meta, pages, rev: 1 }) + tail;
-  await writeFile(path, original);
-  const loaded = await (await app.get('/api/source-file?f=' + encodeURIComponent(path))).json();
-  assert.equal(loaded.count, 2);
-  assert.match(loaded.html, /はじめに/);
-  const route = '/api/decks/' + loaded.id;
-  const update = await app.send(route, 'PUT', { html: loaded.html.replace('はじめに', '検証結果'), revision: loaded.revision });
-  assert.equal(update.status, 200);
-  const changed = await readFile(path, 'utf8');
-  const data = JSON.parse(changed.slice(head.length, -tail.length));
-  assert.equal(data.meta.purpose, meta.purpose);
-  assert.equal(data.pages[1].title, '検証結果');
-  assert.equal(data.pages[1].memo, '手元のメモ');
-  assert.ok(changed.startsWith(head) && changed.endsWith(tail));
-  const oldSave = await app.send('/save?' + new URLSearchParams({ f: path }), 'POST',
-    { base: data.rev, data: { meta, pages } });
-  assert.equal(oldSave.status, 200);
-  const saved = await (await app.get(route)).json();
-  assert.match(saved.html, /はじめに/);
-  await app.send(route + '/undo', 'POST', { revision: saved.revision });
-  assert.equal(await readFile(path, 'utf8'), changed);
+  await writeFile(path, '<!doctype html><title>骨子</title><script type="application/json" id="sb-data">{"meta":{},"pages":[]}</script>');
+  // A storyboard kept only as embedded JSON has no slides to edit.
+  assert.equal((await app.get('/api/source-file?f=' + encodeURIComponent(path))).status, 400);
+  const deck = join(app.project, 'deck.html');
+  await writeFile(deck, '<section class="slide">本文</section>');
+  for (const route of ['/list', '/deck?' + new URLSearchParams({ f: deck }), '/w/deck.html']) {
+    assert.equal((await app.get(route)).status, 404, route);
+  }
+  for (const route of ['/save', '/deck/save', '/deck/op']) {
+    assert.equal((await app.send(route + '?' + new URLSearchParams({ f: deck }), 'POST', {})).status, 404, route);
+  }
 });
 
 test('structural edits save slides inside their actual source wrappers', async t => {
@@ -201,7 +186,7 @@ test('structural edits save slides inside their actual source wrappers', async t
     "<aside data-note='保つ'>区切り</aside></main><!-- keep -->" + "<main id='right'>" + right + "</main></body>";
   const original = html(a, b);
   await writeFile(path, original);
-  const query = '?w=nested.html';
+  const query = '?' + new URLSearchParams({ f: path });
   const opened = await (await app.get('/api/source-file' + query)).json();
   const api = '/api/decks/' + opened.id;
   const operations = [
@@ -219,12 +204,8 @@ test('structural edits save slides inside their actual source wrappers', async t
     assert.equal(await readFile(path, 'utf8'), expected);
     revision = saved.revision;
   }
-  const legacy = await app.send('/deck/op' + query, 'POST', { op: 'dup', i: 0, n: 2, mtime: revision });
-  assert.equal(legacy.status, 200);
-  const duplicated = await legacy.json();
-  assert.equal(await readFile(path, 'utf8'), html('\n\n\n\n' + c + '\n' + c, a));
-  assert.equal((await app.send(api + '/undo', 'POST', { revision: duplicated.mtime })).status, 200);
-  assert.equal(await readFile(path, 'utf8'), operations.at(-1)[1]);
+  assert.equal((await app.send(api + '/undo', 'POST', { revision })).status, 200);
+  assert.equal(await readFile(path, 'utf8'), operations.at(-2)[1]);
 });
 
 test('an invalid outline does not hide other drafts or overwrite unrecoverable data', async t => {
@@ -266,4 +247,119 @@ test('previously registered templates can still be opened and edited', async t =
   const saved = await updated.json();
   assert.equal(saved.description, '今の説明');
   assert.equal(await readFile(saved.path, 'utf8'), html);
+});
+
+test('a folder picked in Finder is registered and gets new decks; other places stay closed', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'slide-craft-folder-'));
+  const home = join(directory, 'home');
+  const desktop = join(home, 'Desktop');
+  await mkdir(desktop, { recursive: true });
+  const assets = join(directory, 'assets');
+  await mkdir(assets);
+  await writeFile(join(assets, 'index.html'), '<title>Slide Craft</title>');
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  let choice = desktop;
+  const options = { directory: join(directory, 'workspace'), assets, port: 0, projectRoots: [], pickFolder: async () => choice };
+  let server = await startLocalServer(options);
+  async function stop() {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+  t.after(async () => {
+    process.env.HOME = previousHome;
+    await stop();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const origin = () => 'http://127.0.0.1:' + server.address().port;
+  const send = (path, body) => fetch(origin() + path, { method: 'POST', headers: { origin: origin(), 'content-type': 'application/json' },
+    body: JSON.stringify(body) });
+  const folders = async () => (await (await fetch(origin() + '/api/folders')).json()).folders;
+
+  assert.deepEqual(await folders(), []);
+  const picked = await (await send('/api/folders/pick', {})).json();
+  assert.equal(picked.folders.length, 1);
+  assert.equal(picked.folders[0].label, '~/Desktop');
+  const html = '<!doctype html><main><section class="slide"><div class="ttl">表紙</div></section></main>';
+  const first = await send('/api/source-files', { folder: picked.key, name: '定例資料', html });
+  assert.equal(first.status, 201);
+  const created = await first.json();
+  assert.equal(created.direct, true);
+  assert.match(created.path, /Desktop\/定例資料\.html$/);
+  assert.equal(await readFile(created.path, 'utf8'), html);
+  const second = await (await send('/api/source-files', { folder: picked.key, name: '定例資料.html', html })).json();
+  assert.match(second.path, /Desktop\/定例資料 2\.html$/);
+  assert.equal(await readFile(created.path, 'utf8'), html);
+  const opened = await (await fetch(origin() + '/api/source-file?' + new URLSearchParams({ f: created.path }))).json();
+  assert.equal(opened.id, created.id);
+
+  await stop();
+  server = await startLocalServer(options);
+  assert.equal((await folders())[0].key, picked.key);
+
+  assert.equal((await send('/api/source-files', { folder: 'unknown', name: '別の資料', html })).status, 404);
+  choice = home;
+  assert.equal((await send('/api/folders/pick', {})).status, 400);
+  choice = directory;
+  assert.equal((await send('/api/folders/pick', {})).status, 400);
+  choice = null;
+  assert.equal((await (await send('/api/folders/pick', {})).json()).canceled, true);
+  assert.equal((await folders()).length, 1);
+});
+
+test('decks can be renamed in place without replacing another file', async t => {
+  const app = await harness(t);
+  const html = '<!doctype html><main><section class="slide"><div class="ttl">表紙</div></section></main>';
+  const saved = await (await app.send('/api/decks', 'POST', { name: '旧名.html', html })).json();
+  const renamed = await app.send('/api/decks/' + saved.id + '/rename', 'POST', { name: '新しい名前' });
+  assert.equal(renamed.status, 200);
+  const deck = await renamed.json();
+  assert.equal(deck.id, saved.id);
+  assert.equal(deck.name, '新しい名前.html');
+  assert.equal(await readFile(deck.path, 'utf8'), html);
+  await assert.rejects(readFile(saved.path), { code: 'ENOENT' });
+
+  const original = join(app.project, '定例.html');
+  const other = join(app.project, '別の資料.html');
+  await writeFile(original, html);
+  await writeFile(other, html.replace('表紙', '別'));
+  const opened = await (await app.get('/api/source-file?' + new URLSearchParams({ f: original }))).json();
+  assert.equal((await app.send('/api/decks/' + opened.id + '/rename', 'POST', { name: '別の資料' })).status, 409);
+  assert.match(await readFile(other, 'utf8'), /別/);
+  const moved = await (await app.send('/api/decks/' + opened.id + '/rename', 'POST', { name: '第17回定例' })).json();
+  assert.notEqual(moved.id, opened.id);
+  assert.match(moved.path, /第17回定例\.html$/);
+  assert.equal(await readFile(moved.path, 'utf8'), html);
+  await assert.rejects(readFile(original), { code: 'ENOENT' });
+  const changed = await app.send('/api/decks/' + moved.id, 'PUT', { html: html.replace('表紙', '改訂'), revision: moved.revision });
+  assert.equal(changed.status, 200);
+  assert.match(await readFile(moved.path, 'utf8'), /改訂/);
+});
+
+test('the old version routes are gone', async t => {
+  const app = await harness(t);
+  const saved = await (await app.send('/api/decks', 'POST', { name: '資料.html', html: '<section class="slide">本文</section>' })).json();
+  assert.equal((await app.get('/api/decks/' + saved.id + '/checkpoints')).status, 404);
+  assert.equal((await app.send('/api/decks/' + saved.id + '/checkpoints', 'POST', {})).status, 404);
+  assert.equal((await app.send('/api/decks/' + saved.id + '/restore', 'POST', { revision: saved.revision, key: 'x' })).status, 404);
+});
+
+test('comments sent from the board reach the session waiting on the same file, or wait for the next one', async () => {
+  const { createNoteInbox } = await import('../scripts/note-inbox.mjs');
+  const inbox = createNoteInbox();
+  const file = join(tmpdir(), 'inbox-deck.html');
+  const never = () => {};
+  assert.deepEqual(inbox.send(file, '先に送ったコメント'), { delivered: false, agents: [] });
+  assert.deepEqual(await inbox.wait(file, 'Codex', 1000, never), { prompt: '先に送ったコメント' });
+  const waiting = inbox.wait(file, 'Claude Code', 5000, never);
+  assert.ok(inbox.listeners(file).includes('Claude Code'));
+  assert.deepEqual(inbox.send(file, 'あとのコメント'), { delivered: true, agent: 'Claude Code' });
+  assert.deepEqual(await waiting, { prompt: 'あとのコメント' });
+  assert.deepEqual(await inbox.wait(file, 'Claude Code', 1000, never), { prompt: null });
+  let cancel;
+  const dropped = inbox.wait(file, 'Claude Code', 5000, stop => { cancel = stop; });
+  cancel();
+  assert.equal(await dropped, null);
+  assert.equal(inbox.send(join(tmpdir(), 'other.html'), 'x').delivered, false);
+  assert.throws(() => inbox.send(file, '  '), /送るコメントがありません/);
 });

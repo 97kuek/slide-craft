@@ -2,7 +2,7 @@ import { toCanvas } from 'html-to-image';
 import { PDFDocument } from 'pdf-lib';
 import PptxGenJS from 'pptxgenjs';
 import { percentage } from './chart-values.js';
-import { previewFrame } from './document.js';
+import { createPreviewBuilder } from './document.js';
 
 const width = 1280;
 const height = 720;
@@ -184,9 +184,9 @@ function nativeObjects(slide, view) {
   return objects;
 }
 
-async function capture(frame, document, index, editable) {
+async function capture(frame, build, index, editable) {
   const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
-  frame.srcdoc = previewFrame(document, index, { editing: false });
+  frame.srcdoc = build(index);
   await loaded;
   const doc = frame.contentDocument;
   const slide = doc.querySelector('section.slide');
@@ -194,8 +194,16 @@ async function capture(frame, document, index, editable) {
   const objects = editable ? nativeObjects(slide, frame.contentWindow) : [];
   const texts = editable ? editableText(slide, frame.contentWindow) : [];
   const shapes = editable ? simpleShapes(slide, frame.contentWindow, new Set(texts.map(text => text.element))) : [];
+  // html-to-image draws the slide without its .deck parent, so CSS page counters would restart at 1.
+  // Move the deck's counter reset onto the slide itself; a reset applies before the slide's own increment.
+  const view = frame.contentWindow;
+  const outer = slide.parentElement ? view.getComputedStyle(slide.parentElement).counterReset : 'none';
+  const own = view.getComputedStyle(slide).counterReset;
+  if (outer !== 'none') slide.style.setProperty('counter-reset', own === 'none' ? outer : outer + ' ' + own, 'important');
+  // html-to-image paints backgroundColor over the slide's own background, so keep a solid slide color (a purple cover, for example).
+  const backgroundColor = view.getComputedStyle(slide).backgroundColor;
   const canvas = await toCanvas(slide, {
-    width, height, pixelRatio: 1.25, backgroundColor: '#ffffff', skipFonts: true,
+    width, height, pixelRatio: 1.25, backgroundColor: solidColor(backgroundColor) ? backgroundColor : '#ffffff', skipFonts: true,
   });
   const data = canvas.toDataURL('image/jpeg', .94);
   canvas.width = canvas.height = 0;
@@ -209,12 +217,13 @@ export async function exportSlides(document, slideCount, format, reportProgress)
   frame.inert = true;
   Object.assign(frame.style, { position: 'fixed', left: '-200vw', top: '0', width: width + 'px', height: height + 'px', border: '0' });
   window.document.body.append(frame);
+  const build = createPreviewBuilder(document, { editing: false });
   try {
     if (format === 'pdf') {
       const pdf = await PDFDocument.create();
       for (let index = 0; index < slideCount; index++) {
         reportProgress(index + 1, slideCount);
-        const { data } = await capture(frame, document, index, false);
+        const { data } = await capture(frame, build, index, false);
         const image = await pdf.embedJpg(data);
         const page = pdf.addPage([960, 540]);
         page.drawImage(image, { x: 0, y: 0, width: 960, height: 540 });
@@ -226,7 +235,7 @@ export async function exportSlides(document, slideCount, format, reportProgress)
     pptx.layout = 'SLIDE-CRAFT';
     for (let index = 0; index < slideCount; index++) {
       reportProgress(index + 1, slideCount);
-      const { data, shapes, texts, objects } = await capture(frame, document, index, true);
+      const { data, shapes, texts, objects } = await capture(frame, build, index, true);
       const slide = pptx.addSlide();
       slide.addImage({ data, x: 0, y: 0, w: width / dpi, h: height / dpi });
       for (const object of objects) {
