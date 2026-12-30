@@ -1,5 +1,5 @@
 import { percentage, syncChart } from './chart-values.js';
-import { applyPageAction, createPreviewBuilder, editableText, namedPageLayouts, slideFields } from './document.js';
+import { applyPageAction, createPreviewBuilder, editableText, lineNodes, namedPageLayouts, slideFields } from './document.js';
 import { createCommentLayer } from './comment-ui.js';
 import { syncSlideChrome } from './slide-chrome.js';
 
@@ -275,10 +275,9 @@ export function createBoard({ getDeck, beforeChange, onChange, replaySaved, info
     }
     if (id === 'title' && element.querySelector('.sec')) {
       const sectionLabel = element.querySelector('.sec');
-      const opener = element.ownerDocument.createTextNode(value);
-      element.replaceChildren(sectionLabel, opener);
+      element.replaceChildren(sectionLabel, ...lineNodes(element.ownerDocument, value));
     } else {
-      element.textContent = value;
+      element.replaceChildren(...lineNodes(element.ownerDocument, value));
     }
   }
 

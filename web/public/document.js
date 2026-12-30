@@ -28,28 +28,88 @@ export function openDocument(html, { direct = false } = {}) {
   return { document, slides, anchor };
 }
 
-export function editableText(element, ignored) {
-  const texts = [];
-  const walk = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) {
-    if (!walk.currentNode.parentElement.closest(ignored)) texts.push(walk.currentNode);
+const isBreak = node => node?.nodeType === 1 && node.localName === 'br';
+const isLinePart = node => node?.nodeType === 3 || isBreak(node);
+
+// A <br> is a line break inside one field: it reads as \n and \n writes back as <br>.
+function readLines(nodes) {
+  const lines = [''];
+  for (const node of nodes) {
+    if (isBreak(node)) lines.push('');
+    else lines[lines.length - 1] += node.textContent;
   }
-  const first = texts.find(node => node.textContent.trim()) ?? texts[0];
+  if (lines.length === 1) return lines[0].trim();
+  return lines.map(line => line.replace(/\s+/g, ' ').trim()).join('\n').trim();
+}
+
+export function lineNodes(document, value) {
+  const nodes = [];
+  String(value).split('\n').forEach((line, index) => {
+    if (index) nodes.push(document.createElement('br'));
+    nodes.push(document.createTextNode(line));
+  });
+  return nodes;
+}
+
+// Replaces nodes (siblings in order) with the lines of value, reusing the first text node.
+function writeLines(nodes, value) {
+  const first = nodes.find(node => node.nodeType === 3);
+  const lines = lineNodes(first?.ownerDocument ?? nodes[0].ownerDocument, value);
+  if (first) {
+    first.textContent = lines[0].textContent;
+    lines[0] = first;
+  }
+  const mark = nodes[0].ownerDocument.createComment('');
+  nodes[0].before(mark);
+  for (const node of nodes) node.remove();
+  mark.replaceWith(...lines);
+  return lines;
+}
+
+export function editableText(element, ignored) {
+  const parts = () => {
+    const found = [];
+    const walk = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (walk.nextNode()) {
+      const node = walk.currentNode;
+      if (!isLinePart(node)) continue;
+      if (!(node.nodeType === 3 ? node.parentElement : node).closest(ignored)) found.push(node);
+    }
+    return found;
+  };
   return {
     get value() {
-      const walk = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const current = [];
-      while (walk.nextNode()) {
-        if (!walk.currentNode.parentElement.closest(ignored)) current.push(walk.currentNode.textContent);
-      }
-      return current.join('').trim();
+      return readLines(parts());
     },
     set(value) {
+      const current = parts();
+      const texts = current.filter(node => node.nodeType === 3);
+      const flat = current.every(node => node.parentNode === element);
+      if (current.length && flat) {
+        const start = texts.find(node => node.textContent.trim()) ?? current[0];
+        writeLines(current.slice(current.indexOf(start)), value);
+        for (const node of current.slice(0, current.indexOf(start))) node.remove();
+        return;
+      }
+      if (!current.length) {
+        element.append(...lineNodes(element.ownerDocument, value));
+        return;
+      }
+      const first = texts.find(node => node.textContent.trim()) ?? texts[0];
       for (const node of texts) node.textContent = '';
-      if (first) first.textContent = value;
-      else element.append(element.ownerDocument.createTextNode(value));
+      if (first) writeLines([first], value);
+      else element.append(...lineNodes(element.ownerDocument, value));
     },
   };
+}
+
+// Text nodes joined by <br> siblings, such as a<br>b, form one field.
+function lineRun(node) {
+  let start = node;
+  while (isLinePart(start.previousSibling)) start = start.previousSibling;
+  const run = [];
+  for (let item = start; isLinePart(item); item = item.nextSibling) run.push(item);
+  return run.some(isBreak) ? run : null;
 }
 
 export function slideFields(slide) {
@@ -66,19 +126,41 @@ export function slideFields(slide) {
   add(slide.querySelector('.sb-ph'), 'placeholder', '中身の案');
   const allocated = fields.map(field => field.element);
   const walker = slide.ownerDocument.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+  const done = new Set();
   let number = 0;
   while (walker.nextNode()) {
     const node = walker.currentNode;
+    if (done.has(node)) continue;
     if (node.parentElement.closest('[data-slide-craft-generated], .pptx-equation, script, base, style, link, template, title, iframe, object, embed, form, input, video, audio, [ping], animate, set')) continue;
     if (node.parentElement.closest('[data-sc-unit], .sc-pending, [data-sc-chart] meter')) continue;
     if (allocated.some(element => element.contains(node))) continue;
     number++;
+    const run = node.parentElement.closest('svg') ? null : lineRun(node);
+    if (run) {
+      run.forEach(item => done.add(item));
+      if (!readLines(run) && !run.some(item => trackedText.has(item))) continue;
+      run.forEach(item => { if (item.nodeType === 3) trackedText.add(item); });
+      let nodes = run;
+      fields.push({
+        id: 'text-' + number, label: '本文 ' + number, element: node.parentElement, node,
+        get nodes() { return nodes; },
+        read: () => readLines(nodes),
+        write: value => { nodes = writeLines(nodes, value); nodes.forEach(item => { if (item.nodeType === 3) trackedText.add(item); }); },
+      });
+      continue;
+    }
     if (!node.textContent.trim() && !trackedText.has(node)) continue;
     trackedText.add(node);
+    let nodes = [node];
     fields.push({
       id: 'text-' + number, label: '本文 ' + number, element: node.parentElement, node,
-      read: () => node.textContent.trim(),
-      write: value => { node.textContent = value; },
+      get nodes() { return nodes; },
+      read: () => readLines(nodes),
+      write: value => {
+        if (nodes.length === 1 && !String(value).includes('\n')) { node.textContent = value; return; }
+        nodes = writeLines(nodes, value);
+        nodes.forEach(item => { if (item.nodeType === 3) trackedText.add(item); });
+      },
     });
   }
   return fields;
@@ -341,11 +423,22 @@ ${editing ? `
     const areas = new Set();
     for (const field of slideFields(slide)) {
       const element = field.element;
-      if (field.node && element.childNodes.length !== 1) {
+      const nodes = field.nodes ?? (field.node ? [field.node] : null);
+      // An editable field keeps its spaces and newlines, so lines split by <br> drop the source indentation.
+      if (nodes?.some(isBreak)) {
+        nodes.forEach((node, index) => {
+          if (node.nodeType !== 3) return;
+          let text = node.textContent.replace(/\s+/g, ' ');
+          if (!index || isBreak(nodes[index - 1])) text = text.trimStart();
+          if (index === nodes.length - 1 || isBreak(nodes[index + 1])) text = text.trimEnd();
+          node.textContent = text;
+        });
+      }
+      if (nodes && element.childNodes.length !== nodes.length) {
         if (element.closest('svg') && !element.closest('foreignObject')) continue;
         const part = shell.createElement('span');
-        field.node.replaceWith(part);
-        part.append(field.node);
+        nodes[0].replaceWith(part);
+        part.append(...nodes);
         part.dataset.storyboardField = field.id;
         continue;
       }

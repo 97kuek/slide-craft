@@ -238,6 +238,26 @@ table.cmpw{border-collapse:collapse;font-size:17px}
 .cmpw tbody tr:last-child td{border-bottom:1.5px solid var(--ink)}
 .lgw{display:flex;gap:22px;font-size:16px;color:var(--sub);margin-top:8px}
 .lgw b{color:var(--p);margin-right:4px}
+/* 標準の表（table.std。2026-12-19〜の基本形）：見出し行は紫地に白の太字、セルは灰色の細線の格子。
+   左端の区分 td.g は薄紫（主）、td.g.n は灰色（従）。項目の列 td.k と結論の列 td.b は太字。行の高さは --r。
+   記号は .ev（●◐○、該当なしは .ev.n）、1セルに複数行は .ln、推す案は .tag、行見出しの補足は <small>。凡例は表の下に .lgw */
+table.std{width:100%;border-collapse:collapse;font-size:18px;line-height:1.45}
+.std th{background:var(--p);color:#fff;font-weight:700;text-align:center;padding:10px 12px;border:1px solid var(--g2)}
+.std td{border:1px solid var(--g2);padding:10px 16px;vertical-align:middle;height:var(--r,auto)}
+.std td small{display:block;font-size:16px;font-weight:400;color:var(--sub);margin-top:2px}
+.std td.g{background:var(--tint);color:var(--p);font-weight:700;text-align:center}
+.std td.g.n{background:var(--g1);color:var(--sub)}
+.std td.k,.std td.b{font-weight:700}
+.std td.c{text-align:center}
+.std .ev{color:var(--p);margin-right:8px}
+.std .ev.n{color:#A6A6A6}
+.std .ln{display:block}
+.std .ln + .ln{margin-top:8px}
+.std .tag{display:inline-block;font-size:16px;font-weight:700;color:var(--p);border:1.5px solid var(--p);padding:0 6px;margin-left:8px;line-height:1.5}
+/* 小見出し（.sh。2026-12-19〜）：本文の中の区切りの見出しは、左に紫の縦棒、紫の太字で書く。
+   例：<div class="sh">原因と考える根拠</div>。2つ目以降の小見出しは style="margin-top:…" で上を空ける */
+.sh{display:flex;align-items:center;gap:16px;font-size:22px;font-weight:700;line-height:1.3;color:var(--p);margin:0 0 14px}
+.sh::before{content:"";flex:none;width:12px;height:40px;background:var(--p)}
 
 /* 丸の矢印（.ca。▶の代わりに「左の状況 → 右の打ち手」をつなぐ。.iss .a / .dcmp .a の中に <i class="ca"></i>） */
 .ca{display:inline-flex;flex:none;width:40px;height:40px;border-radius:50%;background:var(--p);align-items:center;justify-content:center}
