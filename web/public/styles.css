@@ -128,9 +128,13 @@ p{line-height:1.65;color:var(--sub)}
 .outline-workbench h3{font-size:14px;flex:none}
 .outline-notes,.outline-preview{min-width:0}
 .outline-preview{border-left:1px solid var(--line);padding-left:12px}
-.outline-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:start;gap:12px;margin-top:12px}
-.outline-actions .workbench-action{grid-column:1/-1;justify-self:end}
-#outline-template-choice,#outline-folder-choice{flex:1;min-width:min(150px,100%)}
+.outline-actions{display:flex;align-items:center;gap:4px;margin-top:12px}
+.outline-actions .select-control select{width:auto;max-width:100%;min-height:32px;padding-block:4px;border-color:transparent;color:var(--sub);font-size:13px;white-space:nowrap}
+.outline-actions .select-control select:not(:disabled):hover{background:var(--canvas);color:var(--ink)}
+#outline-dialog:not([data-saved-outline]) .flow-heading{border-bottom:0;padding-bottom:0}
+#outline-dialog:not([data-saved-outline]) #outline-name{padding:10px 12px;font-size:15px}
+.outline-actions .workbench-action{margin-left:auto;inline-size:auto;padding-inline:20px;font-size:13px}
+#outline-template-choice,#outline-folder-choice{min-width:0}
 #outline-folder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .workbench-page-title{display:flex;align-items:center;gap:4px}
 #add-outline-page{inline-size:24px;block-size:28px}

@@ -174,7 +174,6 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
   async function open(id, discard = false, templateId) {
     if (loading || active?.openingBoard) return;
     onOpen();
-    $('outline-title').textContent = templateId ? '資料を作成' : '骨子をつくる';
     const previous = active;
     requestedId = id;
     loadError = null;
@@ -322,7 +321,7 @@ export function setupOutline({ api, getTemplates, openDeck, dateFormat, inform, 
   function render() {
     const session = active;
     const templates = getTemplates();
-    templateChoice.replaceChildren(...templates.map(template => new Option(template.name, template.id)));
+    templateChoice.replaceChildren(...templates.map(template => new Option(template.name.replace(/テンプレート$/, '') || template.name, template.id)));
     if (session) {
       if (!templates.some(template => template.id === session.template)) session.template = templates[0]?.id ?? '';
       templateChoice.value = session.template;

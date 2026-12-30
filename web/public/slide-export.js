@@ -25,7 +25,7 @@ function editableText(slide, view) {
   const origin = slide.getBoundingClientRect();
   const texts = [];
   for (const element of slide.querySelectorAll('[data-storyboard-field], [data-slide-craft-chrome-text], .pptx-import .text-block')) {
-    if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || element.childElementCount || !element.textContent.trim()) continue;
+    if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || [...element.children].some(child => child.localName !== 'br') || !element.textContent.trim()) continue;
     const style = view.getComputedStyle(element);
     if (style.visibility !== 'visible' || style.writingMode !== 'horizontal-tb' || style.transform !== 'none' || style.opacity !== '1' || style.textShadow !== 'none') continue;
     const color = solidColor(style.color);
@@ -48,7 +48,9 @@ function editableText(slide, view) {
       margin: 0, valign: 'top', breakLine: false,
     };
     if (Number.isFinite(leading)) options.lineSpacing = leading;
-    const value = range.toString().replace(/\u00a0/g, ' ');
+    const value = (element.childElementCount
+      ? [...element.childNodes].map(node => node.localName === 'br' ? '\n' : node.textContent).join('').split('\n').map(line => line.replace(/\s+/g, ' ').trim()).join('\n')
+      : range.toString()).replace(/\u00a0/g, ' ');
     texts.push({ value, options, element });
   }
   for (const { element } of texts) element.style.setProperty('color', 'transparent', 'important');

@@ -275,7 +275,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await settings.getByText('セミナーテンプレート', { exact: true }).waitFor();
   await settings.getByRole('button', { name: 'セミナーテンプレートで新規作成', exact: true }).click();
   await page.locator('#outline-name').fill('セミナー報告');
-  await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
+  await page.getByRole('button', { name: '作る', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#deck-name').value === 'セミナー報告');
   assert.equal(await page.locator('.slide-card').count(), 3);
   const coverFromTemplate = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
@@ -412,10 +412,10 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
 
   await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 755 });
-  await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
-  const outline = page.getByRole('dialog', { name: '骨子をつくる', exact: true });
+  await page.getByRole('button', { name: 'スライドを作る', exact: true }).click();
+  const outline = page.getByRole('dialog', { name: 'スライドを作る', exact: true });
   const name = outline.getByRole('textbox', { name: '資料名' });
-  const openBoard = outline.getByRole('button', { name: 'ボードで開く' });
+  const openBoard = outline.getByRole('button', { name: '作る', exact: true });
   await name.waitFor();
   assert.equal(await outline.getByRole('textbox', { name: 'メモ' }).count(), 0);
   assert.equal(await outline.getByRole('button', { name: 'ページを追加' }).count(), 0);
@@ -481,7 +481,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll('#outline-pages textarea')].some(node => node.value === '比較条件を示す図'));
   const template = outline.getByRole('combobox', { name: 'テンプレート', exact: true });
-  await template.selectOption({ label: '研究室テンプレート' });
+  await template.selectOption({ label: '研究室' });
   await openBoard.click();
   await page.waitForFunction(() => document.querySelector('#deck-name').value === '実験計画');
   const cover = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
@@ -582,6 +582,55 @@ test('browser opens and edits original files, including text undo after reloadin
   await preview.getByText('新しいスライド', { exact: true }).waitFor();
   await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   assert.match(await readFile(path, 'utf8'), /新しいスライド/);
+});
+
+test('a line break inside a text is one field and saves back as <br>', async t => {
+  await build();
+  const directory = await mkdtemp(join(tmpdir(), 'slide-craft-lines-'));
+  const project = join(directory, '資料');
+  await mkdir(project, { recursive: true });
+  const path = join(project, '改行.html');
+  await writeFile(path, '<!doctype html><html><head></head><body><main class=deck>' +
+    '<section class="slide"><div class="ttl">改行の扱い</div><div class="lead">一行目<br>二行目</div>' +
+    '<div class="body"><div class="box" style="display:flex;width:200px">箱の<br>中身</div><p class="pp">段落の<br>\n    続き</p></div></section>' +
+    '</main></body></html>');
+  const server = await startLocalServer({ directory: join(directory, 'workspace'), port: 0, projectRoots: [project] });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const browser = await chromium.launch({ executablePath: process.env.STORYBOARD_CHROME, args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  const search = page.locator('#draft-search');
+  await search.fill('改行');
+  await search.press('Enter');
+  const preview = page.frameLocator('iframe[title="1ページ目のプレビュー"]');
+  const box = preview.locator('.box');
+  await box.waitFor();
+  // The two lines stay one flex item, so they stack instead of sitting side by side.
+  const fieldsIn = node => [node, ...node.querySelectorAll('[data-storyboard-field]')]
+    .filter(item => item.dataset.storyboardField).map(item => item.innerText);
+  assert.deepEqual(await box.evaluate(fieldsIn), ['箱の\n中身']);
+  assert.deepEqual(await preview.locator('.pp').evaluate(fieldsIn), ['段落の\n続き']);
+  const message = page.locator('#messages').getByRole('textbox', { name: 'メッセージ' });
+  assert.equal(await message.evaluate(cell => cell.innerText), '一行目\n二行目');
+
+  await message.fill('新しい一行目\n新しい二行目');
+  await preview.locator('.lead br').waitFor({ state: 'attached' });
+  await box.click();
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.type('上の行');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('下の行');
+  await page.locator('#save').click();
+  await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
+  const raw = await readFile(path, 'utf8');
+  assert.match(raw, /<div class="lead">新しい一行目<br>新しい二行目<\/div>/);
+  assert.match(raw, /<div class="box" style="display:flex;width:200px">上の行<br>下の行<\/div>/);
+  assert.match(raw, /<p class="pp">段落の<br>\n    続き<\/p>/);
 });
 
 test('an earlier import cannot replace a newer deck with unsaved edits', async t => {
@@ -745,7 +794,7 @@ test('template common parts inherit, follow page order, and export with a CLI la
   const library = page.locator('#template-settings');
   await library.getByRole('button', { name: '共通パーツ検証で新規作成' }).click();
   await page.locator('#outline-name').fill('共通パーツの資料');
-  await page.getByRole('button', { name: 'ボードで開く', exact: true }).click();
+  await page.getByRole('button', { name: '作る', exact: true }).click();
   await frame(2).getByText('Research footer').waitFor();
   assert.equal(await frame(2).locator('.sc-common-number').textContent(), '8');
   async function download(name) {
@@ -861,8 +910,8 @@ test('the outline dialog creates the deck in a folder picked in Finder and edits
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port + '/');
-  await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
-  const outline = page.getByRole('dialog', { name: '骨子をつくる', exact: true });
+  await page.getByRole('button', { name: 'スライドを作る', exact: true }).click();
+  const outline = page.getByRole('dialog', { name: 'スライドを作る', exact: true });
   const folder = outline.getByRole('combobox', { name: '保存先' });
   await outline.getByRole('textbox', { name: '資料名' }).fill('デスクトップの資料');
   assert.equal(await folder.inputValue(), '');
@@ -870,7 +919,7 @@ test('the outline dialog creates the deck in a folder picked in Finder and edits
   await page.waitForFunction(() => document.querySelector('#outline-folder').value && document.querySelector('#outline-folder').value !== 'pick');
   assert.equal(picks, 1);
   assert.equal(await folder.locator('option:checked').textContent(), '~/Desktop');
-  await outline.getByRole('button', { name: 'ボードで開く' }).click();
+  await outline.getByRole('button', { name: '作る', exact: true }).click();
   await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   const file = join(desktop, 'デスクトップの資料.html');
   assert.match(await readFile(file, 'utf8'), /<title>デスクトップの資料<\/title>/);
@@ -887,7 +936,7 @@ test('the outline dialog creates the deck in a folder picked in Finder and edits
   assert.equal(new URL(page.url()).searchParams.get('f'), await import('node:fs').then(fs => fs.realpathSync(renamed)));
   // The choice is remembered for the next outline.
   await page.getByRole('button', { name: '‹ マイ資料', exact: true }).click();
-  await page.getByRole('button', { name: '骨子をつくる', exact: true }).click();
+  await page.getByRole('button', { name: 'スライドを作る', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#outline-folder').options.length > 2);
   assert.equal(await folder.locator('option:checked').textContent(), '~/Desktop');
 });
