@@ -26,8 +26,18 @@ Claude CodeやCodexに続きを頼むときは、保存した骨子や資料の�
 
 「テンプレート設定」では、テンプレート名と説明を入力し、HTMLを登録するか画面上で編集して保存できます。配色や書体はテンプレートのHTMLとCSSに記述します。保存したテンプレートは、骨子をボードで開くときにも選べます。
 
+## Claude CodeとCodexのスキル
+
+骨子の相談、スライドの作成、検査、PDF化の手順は [skill/slide-craft](skill/slide-craft/SKILL.md) にあります。次のコマンドで入れます。
+
+```sh
+npx skills add 97kuek/slide-craft
+```
+
+スキルは、インストール済みのSlide CraftからCSSとフォントを読みます。先に「Macで使う」の手順を済ませてください。PDFと画像の書き出しにはGoogle Chromeを使います。
+
 ## 保存先と元のSTORYBOARD
 
 資料・骨子・テンプレートは `~/.local/share/slide-craft/workspace/` に保存します。HTMLを取り込むと、初回の保存でこのフォルダに編集用のファイルが作られます。資料・骨子・テンプレートを削除すると同じフォルダの `trash/` へ移ります。
 
-元のローカルキットは `00_system/slide-kit/` にあります。`storyboard.py open <資料.html>` とHTML内の「ボードで開く」からもSlide Craftが開きます。追加した操作と引き継いだ機能は [元のSTORYBOARDからの変更](docs/local-storyboard.md) を参照してください。
+`00_system/slide-kit/` には、既存の資料が使うCSSと素材があります。スキルの `scripts/storyboard.py open <資料.html>` とHTML内の「ボードで開く」からもSlide Craftが開きます。追加した操作と引き継いだ機能は [元のSTORYBOARDからの変更](docs/local-storyboard.md) を参照してください。
