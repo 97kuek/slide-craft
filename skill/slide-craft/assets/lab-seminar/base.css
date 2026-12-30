@@ -1,0 +1,20 @@
+/* 研究ゼミの基本：色は黒・グレー・紺の3色、文字は30・22・16pxの3種類。build.py new が雛形に入れる */
+:root{--foot-text:"© 〇〇研究室";--em:#14286E;--tint:#F2F2F2;--line:#D0D0D0;--g1:#F2F2F2}
+.slide{word-break:auto-phrase;line-break:strict}
+.body li,.body li li,.body li li li,.body p,.body .hd,.body .key,.body table,.body th,.body .eq,.toc li{font-size:22px}
+.cite,.body .note,.body sup,.body .fig figcaption,.body .fig-ph,.body .refs,.body .code{font-size:16px}
+.body sup{line-height:0}
+.body em{font-weight:700}
+.body .fig-ph{border-color:#A6A6A6}
+/* 図（svg）の文字：既定は22pxの中央揃え。s 16px、t 30px太字、b 太字、n 紺、w 白、g グレー、l 左揃え、r 右揃え、h 目盛り線の上に置くときの白い縁 */
+.body svg{display:block}
+.body svg text{font-size:22px;text-anchor:middle;fill:#1A1A1A}
+.body svg text.s{font-size:16px}
+.body svg text.t{font-size:30px;font-weight:700}
+.body svg text.b{font-weight:700}
+.body svg text.n{fill:#14286E}
+.body svg text.w{fill:#fff}
+.body svg text.g{fill:#666}
+.body svg text.l{text-anchor:start}
+.body svg text.r{text-anchor:end}
+.body svg text.h{paint-order:stroke;stroke:#fff;stroke-width:7px;stroke-linejoin:round}
