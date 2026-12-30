@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { startLocalServer } from '../scripts/local-server.mjs';
+import { startLocalServer } from '../app/server/local-server.mjs';
 
 async function harness(t) {
   const directory = await mkdtemp(join(tmpdir(), 'slide-craft-'));
@@ -345,7 +345,7 @@ test('the old version routes are gone', async t => {
 });
 
 test('comments sent from the board reach the session waiting on the same file, or wait for the next one', async () => {
-  const { createNoteInbox } = await import('../scripts/note-inbox.mjs');
+  const { createNoteInbox } = await import('../app/server/note-inbox.mjs');
   const inbox = createNoteInbox();
   const file = join(tmpdir(), 'inbox-deck.html');
   const never = () => {};

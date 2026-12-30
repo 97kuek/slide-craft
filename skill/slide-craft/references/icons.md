@@ -2,8 +2,8 @@
 
 | 用途 | 素材 | 探し方 |
 |---|---|---|
-| 研究発表・ゼミ | [Lucide 1.84.0](https://lucide.dev/icons/)、[SVG](../assets/icons/research/icons/)、[ライセンス](../assets/icons/research/LICENSE) | [tags.json](../assets/icons/research/tags.json) |
-| neoAIの資料 | [Tabler Icons 3.54.0](https://tabler.io/icons)、[SVG](../assets/icons/neoai/icons/)、[ライセンス](../assets/icons/neoai/LICENSE) | [icons.json](../assets/icons/neoai/icons.json) |
+| 研究ゼミ | [Lucide 1.84.0](https://lucide.dev/icons/)、[SVG](../themes/lab-seminar/icons/icons/)、[ライセンス](../themes/lab-seminar/icons/LICENSE) | [tags.json](../themes/lab-seminar/icons/tags.json) |
+| neoAI | [Tabler Icons 3.54.0](https://tabler.io/icons)、[SVG](../themes/neoai/icons/icons/)、[ライセンス](../themes/neoai/icons/LICENSE) | [icons.json](../themes/neoai/icons/icons.json) |
 
 SVGの中身をHTMLに直接書き、`stroke` をテーマの色にする。ファイル名と索引の語で検索する。
 

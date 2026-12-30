@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>neoAIの部品の見本</title>
+<link rel="stylesheet" href="http://127.0.0.1:47615/slide-kit/neoai/theme/neoai-slide-v2.css">
+</head>
+<body>
+<div class="deck">
+<!-- 部品の見本。使うときは grep -n "部品:" で必要な部品の行だけ読む。文言は書き方の例なので、そのまま使わない -->
+
+<!-- 部品:社内メモのページ（使うときは表紙より前、資料の先頭に置く。画面だけに出て PDF・単体 HTML には出ない）
+<section class="slide memo-page"><div class="mp-h">社内メモ</div><div class="mp-s">このページは画面だけに表示され、PDF と単体 HTML には出ません（build.py が取り除きます）。p. は表紙を1とした番号です。</div><ul><li><b>p.3 ご提案概要</b>：金額の根拠は〇〇の見積から、△△を除いた構成</li></ul></section>
+-->
+
+<!-- 部品:表紙（cover） -->
+<section class="slide cover"><div class="ct"><div class="to">〇〇株式会社 御中</div><div class="big">〇〇システム 生成AI連携 ご提案書 兼 御見積書</div><div class="dt">2026/10/24</div></div></section>
+
+<!-- 部品:表紙（title-slide。見積依頼など短い資料） -->
+<section class="slide title-slide"><div class="tt"><div class="to">〇〇株式会社 御中</div><div class="tm">neoAI Chat 〇〇連携機能の開発に係るお見積りのご依頼</div><div class="td">2026/10/24</div></div><div class="foot"></div></section>
+
+<!-- 部品:章扉 -->
+<section class="slide section"><div class="no">01</div><div class="st">実施内容</div></section>
+
+<!-- 部品:概要（ov。ご提案概要、前提などラベル＋本文） -->
+<section class="slide">
+  <div class="ttl">ご提案概要</div>
+  <div class="lead">要件定義で認証方式と通信経路を決定し、開発で〇〇とneoAI Chatの連携を実装する</div>
+  <div class="body">
+    <div class="ov">
+      <div class="row"><div class="lab">目的</div><div class="txt">営業担当者が〇〇の画面から、職員の権限に応じたデータでAI機能を利用できる状態にする</div></div>
+      <div class="row"><div class="lab">実施内容</div><div class="txt"><ul><li>要件定義：API仕様と認証方式の決定</li><li>開発：認証機能の実装、閉域経路の構築</li></ul></div></div>
+      <div class="row"><div class="lab">費用</div><div class="txt">要件定義：1,000万円（税抜）　／　開発：4,200万〜6,000万円（税抜）</div></div>
+    </div>
+    <div class="note-box"><ul><li>開発費用の幅は〇〇の方式に依存するため、要件定義の完了時に確定いたします。</li></ul></div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:構成図（fig。分岐や往復のある流れを、位置を指定して描く。矢印は svg.wire の path、今回の範囲は .on と .hl で紫にして凡例を付ける）
+     本番で作成するときは、製品やサービスのノードになるべくロゴの画像を入れる（assets/logos/。neoAI Chat はロゴ、
+     Azure の各サービス、Entra ID、Oracle、Salesforce なども用意済み。足りないロゴは公式の配布物から取って logos に足す）。
+     ロゴがない社内システムだけアイコン（<i class="ic ic-server">）にする。img のパスは HTML の場所からの相対で書く。
+     流れが一直線で済むときは、横に並べる .dg（zone・node・arw）でもよい -->
+<section class="slide">
+  <div class="ttl"><span class="sec">01 | 実施内容</span>全体構成と開発範囲</div>
+  <div class="lead">職員は〇〇の画面からneoAI Chatを呼び出す。<br>今回は、閉域経路とneoAI Chatの認証を開発する</div>
+  <div class="body">
+    <div class="fig">
+      <div class="zone" style="left:160px;top:0;width:420px;height:460px"><div class="zl">貴社環境（オンプレミス）</div></div>
+      <div class="zone hl" style="left:690px;top:0;width:494px;height:460px"><div class="zl">閉域Azure（弊社）</div></div>
+      <svg class="wire">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:#8C8C8C;stroke:none"/></marker>
+          <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--p);stroke:none"/></marker>
+        </defs>
+        <path d="M110,230 H145 V110 H198" marker-end="url(#ah)"/>
+        <text x="38" y="168">操作</text>
+        <path class="on" d="M380,110 H650 V210 H736" marker-start="url(#ahp)" marker-end="url(#ahp)"/>
+        <text class="on" x="430" y="98">画面から呼び出し（閉域経路）</text>
+        <path d="M840,300 V438 H290 V424" marker-end="url(#ah)"/>
+        <text x="600" y="428">データ取得（MCP）</text>
+        <path d="M380,370 H418" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <path class="on" d="M940,215 H975 V110 H1006" marker-start="url(#ahp)" marker-end="url(#ahp)"/>
+        <text class="on" x="985" y="180">認証</text>
+        <path d="M940,265 H975 V370 H1006" marker-start="url(#ah)" marker-end="url(#ah)"/>
+        <text x="985" y="320">回答生成</text>
+      </svg>
+      <div class="node" style="left:0;top:180px;width:110px;height:100px"><i class="ic ic-user"></i>職員</div>
+      <div class="node" style="left:200px;top:60px;width:180px;height:100px"><i class="ic ic-pc"></i>〇〇画面<small>貴社の業務システム</small></div>
+      <div class="node" style="left:200px;top:320px;width:180px;height:100px"><i class="ic ic-server"></i>MCPサーバ</div>
+      <div class="node" style="left:420px;top:320px;width:130px;height:100px"><i class="ic ic-db"></i>業務DB</div>
+      <div class="node hl" style="left:740px;top:180px;width:200px;height:120px"><img src="assets/logos/neoai-chat-logo-horizontal.svg" alt="neoAI Chat"><small>認証機能を追加</small></div>
+      <div class="node" style="left:1010px;top:60px;width:170px;height:100px"><img src="assets/logos/entra-id.svg" alt="">Entra ID</div>
+      <div class="node" style="left:1010px;top:320px;width:170px;height:100px"><img src="assets/logos/azure-openai.svg" alt="">Azure OpenAI</div>
+      <div class="lgw"><span><b>紫</b>今回の開発範囲</span></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:表（grp＝区分の行、sum＝合計、n＝数値右寄せ。# 列は後のページや会話で番号を参照するときだけ付ける） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 御見積</span>御見積</div>
+  <div class="lead">認証機能の費用として、1,200万円（税抜）を見込む</div>
+  <div class="body">
+    <table>
+      <thead><tr><th class="c" style="width:48px">#</th><th>作業項目</th><th>作業内容</th><th class="n">金額（税抜）</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td class="c"></td><td>認証機能</td><td>〇〇画面からneoAI Chatを呼び出す際の職員単位の認証</td><td class="n">1,200万円</td></tr>
+        <tr><td class="c">1</td><td>方式設計</td><td>職員情報の受け渡し方式と検証方式の設計</td><td class="n">300万円</td></tr>
+        <tr><td class="c">2</td><td>実装・試験</td><td>検証処理の実装と結合試験</td><td class="n">900万円</td></tr>
+        <tr class="sum"><td></td><td>合計</td><td></td><td class="n">1,200万円</td></tr>
+      </tbody>
+    </table>
+    <p class="sub">金額はいずれも税抜です。各作業の金額は、現時点の想定に基づく配分です。</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:スケジュール（gantt。全期間を見せ、後半にテスト・移行を置く。工程の大区分 .gl.ph の下に作業を並べる粒度で書く） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 御見積・スケジュール</span>実施スケジュール（想定）</div>
+  <div class="lead">要件定義に2〜3か月、開発とテストに7〜9か月を想定し、着手から12か月目の本番稼働を目指す</div>
+  <div class="body">
+    <div class="gantt" style="--m:12">
+      <div class="gl h">工程</div><div class="gh"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>10</div><div>11</div><div>12</div></div>
+      <div class="gl ph">要件定義</div><div class="gt"></div>
+      <div class="gl">現行業務の調査</div><div class="gt"><div class="bar" style="--s:1;--e:1">調査</div></div>
+      <div class="gl">要件定義書の作成と合意</div><div class="gt"><div class="bar" style="--s:2;--e:2">作成・合意</div><div class="bar l" style="--s:3;--e:3">延長時</div></div>
+      <div class="gl ph">開発</div><div class="gt"></div>
+      <div class="gl">認証機能の設計</div><div class="gt"><div class="bar" style="--s:4;--e:5">方式設計</div></div>
+      <div class="gl">認証機能の実装</div><div class="gt"><div class="bar" style="--s:6;--e:8">実装・単体テスト</div></div>
+      <div class="gl">閉域経路の設計</div><div class="gt"><div class="bar" style="--s:4;--e:4">経路設計</div></div>
+      <div class="gl">閉域経路の構築</div><div class="gt"><div class="bar" style="--s:5;--e:6">経路構築</div></div>
+      <div class="gl ph">テスト・移行</div><div class="gt"></div>
+      <div class="gl">結合テスト</div><div class="gt"><div class="bar" style="--s:9;--e:9">結合テスト</div></div>
+      <div class="gl">総合テスト</div><div class="gt"><div class="bar" style="--s:10;--e:11">総合テスト</div></div>
+      <div class="gl">本番移行</div><div class="gt"><div class="bar l" style="--s:12;--e:12">移行</div><div class="ms" style="--s:12">◆</div></div>
+    </div>
+    <p class="sub">月は着手からの経過月、◆は本番稼働。薄い帯は延長した場合の期間です。各作業の着手時期は要件定義で確定します。</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:前回と本日（rv。ディスカッションペーパーの2枚目。左に前回の要点、右に本日の内容＝アジェンダ） -->
+<section class="slide">
+  <div class="ttl">前回のお話と本日のご相談</div>
+  <div class="lead">本日は、前回合意した方針に基づき、〇〇の方式と〇〇の担当についてご相談したい</div>
+  <div class="body">
+    <div class="rv">
+      <div class="rv-a"><div class="rv-t">前回（10/29）の合意事項</div><ul><li>〇〇は案1で推進する</li><li>役割分担は〇〇のとおりとする</li></ul></div>
+      <div class="rv-arw">▶</div>
+      <div class="rv-b"><div class="rv-t">本日のご相談事項</div><ol><li>〇〇の方式</li><li>〇〇の担当</li><li>ディスカッション</li></ol></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:小見出し（.sh。本文の中を区切る見出しは、左に紫の縦棒、紫の太字で書く。2つ目以降は style="margin-top:…" で上を空ける） -->
+<section class="slide">
+  <div class="ttl">〇〇の選び方とずれの原因</div>
+  <div class="lead">〇〇が〇〇したのは、手順〇の〇〇が原因と考えられる</div>
+  <div class="body">
+    <div class="sh">〇〇にある、〇〇の選び方</div>
+    <p>〇〇（図や表を置く）</p>
+    <div class="sh" style="margin-top:24px">原因と考える根拠</div>
+    <p>〇〇</p>
+    <div class="sh" style="margin-top:24px">今後の進め方</div>
+    <p>〇〇</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:標準の表（table.std。表はこれを基本形にする。見出し行は紫、セルは灰色の細線の格子。
+     左端の区分 td.g（薄紫＝主、td.g.n＝灰色＝従）は rowspan でまとめ、項目 td.k と結論 td.b は太字。
+     行の高さは --r。記号は .ev（●◐○、該当なしは .ev.n）、1セルに複数行は .ln、推す案は .tag。凡例は .lgw -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 課題</span>次期フェーズで解消する課題</div>
+  <div class="lead">今フェーズで生じた〇〇の課題は、〇〇を扱える次期フェーズ以降で解消する</div>
+  <div class="body">
+    <table class="std" style="--r:80px">
+      <thead><tr><th style="width:200px">区分</th><th style="width:250px">課題</th><th>今フェーズで起きたこと</th><th style="width:340px">次期フェーズ以降での扱い</th></tr></thead>
+      <tbody>
+        <tr><td class="g" rowspan="2">〇〇を<br>扱えない制約</td><td class="k">課題1</td><td>〇〇を1件ずつ〇〇し、〇〇を人が確かめている</td><td class="b"><span class="ev">●</span>〇〇の工程がなくなる</td></tr>
+        <tr><td class="k">課題2</td><td>〇〇で〇〇が抜け落ち、判断を誤るケースがある</td><td class="b"><span class="ev">●</span>実データで判断できる</td></tr>
+        <tr><td class="g n">今期の範囲の外</td><td class="k">課題3</td><td>今フェーズの対象外</td><td class="b"><span class="ev">◐</span>範囲を広げて検証する</td></tr>
+      </tbody>
+    </table>
+    <div class="lgw"><span><b>●</b>次期で解消する</span><span><b>◐</b>次期で範囲を広げる</span></div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:指標の帯（kpis。期間の要点を3〜5個の数字で示す。比べる相手は .d に書く）と横棒の一覧（hbars。--max は一番大きい値。見てほしい行だけ .on。内訳は .trk に i を並べる） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 利用状況</span>今週の利用状況</div>
+  <div class="lead">依頼は120件で、資料作成が最も多い</div>
+  <div class="body">
+    <div class="kpis">
+      <div class="kpi"><div class="k">依頼</div><div class="n">120<small>件</small></div><div class="d">先週比 +18件</div></div>
+      <div class="kpi"><div class="k">利用者</div><div class="n">34<small>人</small></div><div class="d">先週比 +5人</div></div>
+      <div class="kpi"><div class="k">応答時間（中央値）</div><div class="n">0.7<small>分</small></div><div class="d">先週比 −0.2分</div></div>
+    </div>
+    <div class="sh" style="margin-top:32px">依頼の種類</div>
+    <div class="hbars" style="--max:52">
+      <div class="hb on"><div class="k">資料作成</div><div class="trk"><i style="--v:52"></i></div><div class="n">52</div><div class="d">+12</div></div>
+      <div class="hb"><div class="k">調査、質問</div><div class="trk"><i style="--v:38"></i></div><div class="n">38</div><div class="d">+4</div></div>
+      <div class="hb"><div class="k">日程の調整</div><div class="trk"><i style="--v:19"></i></div><div class="n">19</div><div class="d">±0</div></div>
+      <div class="hb"><div class="k">議事録</div><div class="trk"><i style="--v:11"></i></div><div class="n">11</div><div class="d">+2</div></div>
+    </div>
+    <p class="sub">右端は先週との差（件）。数値は見本</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:縦棒の推移（trend。--max は軸の上限。今期の列だけ .on。見込みは点線の i.fc を実績の前に置き、計算のしかたを注に書く） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 利用状況</span>利用回数の推移</div>
+  <div class="lead">利用回数は11月の初めから約3倍に増え、今週も先週を上回る見込みである</div>
+  <div class="body">
+    <div class="trend" style="--max:150;--h:360px">
+      <div class="col"><div class="bx"><i style="--v:41"></i></div><div class="n">41</div><div class="x">11/2〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:55"></i></div><div class="n">55</div><div class="x">11/9〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:63"></i></div><div class="n">63</div><div class="x">11/16〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:72"></i></div><div class="n">72</div><div class="x">11/23〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:88"></i></div><div class="n">88</div><div class="x">11/30〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:96"></i></div><div class="n">96</div><div class="x">12/7〜</div></div>
+      <div class="col"><div class="bx"><i style="--v:121"></i></div><div class="n">121</div><div class="x">12/14〜</div></div>
+      <div class="col on"><div class="bx"><i class="fc" style="--v:135"></i><i style="--v:54"></i></div><div class="n">54</div><div class="x">12/21〜</div></div>
+    </div>
+    <p class="sub">単位は件。点線は今週の見込み（27件 × 5営業日 ＝ 135件）。数値は見本</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:濃淡の表（heat。人や部署 × 期間の偏りを見せる。--v は最大の値を100とした濃さ、70以上は .w で白い文字にする） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 利用状況</span>部署ごとの利用回数</div>
+  <div class="lead">営業部は毎週使い、管理部は12月から使い始めた</div>
+  <div class="body">
+    <table class="heat">
+      <thead><tr><th style="width:220px">部署</th><th>11/2〜</th><th>11/9〜</th><th>11/16〜</th><th>11/23〜</th><th>11/30〜</th><th>12/7〜</th><th>12/14〜</th></tr></thead>
+      <tbody>
+        <tr><td class="k">営業部</td><td style="--v:35">35</td><td style="--v:48">48</td><td style="--v:52">52</td><td style="--v:61">61</td><td style="--v:70" class="w">70</td><td style="--v:82" class="w">82</td><td style="--v:100" class="w">100</td></tr>
+        <tr><td class="k">開発部</td><td style="--v:12">12</td><td style="--v:18">18</td><td style="--v:24">24</td><td style="--v:20">20</td><td style="--v:31">31</td><td style="--v:28">28</td><td style="--v:36">36</td></tr>
+        <tr><td class="k">企画部</td><td style="--v:6">6</td><td style="--v:9">9</td><td>0</td><td style="--v:14">14</td><td style="--v:16">16</td><td style="--v:22">22</td><td style="--v:25">25</td></tr>
+        <tr><td class="k">管理部</td><td>0</td><td>0</td><td>0</td><td>0</td><td style="--v:8">8</td><td style="--v:15">15</td><td style="--v:21">21</td></tr>
+      </tbody>
+    </table>
+    <p class="sub">色が濃いほど回数が多い。数値は見本</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:順位の列（ranks。グループごとの合計と内訳を並べる。3〜4列、各5行まで） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 利用状況</span>チーム別の利用状況</div>
+  <div class="lead">チームAは窓口の利用が、チームBは提案書の利用が中心である</div>
+  <div class="body">
+    <div class="ranks">
+      <div class="rkc"><div class="rkh"><div class="k">チームA</div><div class="n">82<small>件</small></div><div class="d">+37</div></div><div class="rk"><div class="no">1</div><div class="k">窓口の回答案</div><div class="n">28</div><div class="d">+12</div></div><div class="rk"><div class="no">2</div><div class="k">議事録</div><div class="n">22</div><div class="d">+9</div></div><div class="rk"><div class="no">3</div><div class="k">資料作成</div><div class="n">19</div><div class="d">+11</div></div><div class="rk"><div class="no">4</div><div class="k">調査、質問</div><div class="n">13</div><div class="d">+5</div></div></div>
+      <div class="rkc"><div class="rkh"><div class="k">チームB</div><div class="n">61<small>件</small></div><div class="d">−4</div></div><div class="rk"><div class="no">1</div><div class="k">提案書</div><div class="n">31</div><div class="d">+6</div></div><div class="rk"><div class="no">2</div><div class="k">調査、質問</div><div class="n">18</div><div class="d">−8</div></div><div class="rk"><div class="no">3</div><div class="k">日程の調整</div><div class="n">12</div><div class="d">−2</div></div></div>
+      <div class="rkc"><div class="rkh"><div class="k">チームC</div><div class="n">24<small>件</small></div><div class="d">新規</div></div><div class="rk"><div class="no">1</div><div class="k">調査、質問</div><div class="n">15</div><div class="d">新規</div></div><div class="rk"><div class="no">2</div><div class="k">資料作成</div><div class="n">9</div><div class="d">新規</div></div></div>
+    </div>
+    <p class="sub">右端は先週との差（件）。数値は見本</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:棒を入れた標準の表（table.std の td.bar。項目ごとに量と複数の指標を並べて見せる。--max は表に付ける） -->
+<section class="slide">
+  <div class="ttl"><span class="sec">03 | 利用状況</span>機能ごとの利用回数</div>
+  <div class="lead">利用は検索に集中し、失敗は画面の操作で多い</div>
+  <div class="body">
+    <table class="std" style="--max:535;--r:58px">
+      <thead><tr><th rowspan="2">機能</th><th colspan="3">利用</th><th>結果</th></tr><tr><th colspan="2">回数</th><th>利用者</th><th>失敗</th></tr></thead>
+      <tbody>
+        <tr><td class="k">検索</td><td class="bar"><div class="trk"><i style="--v:535"></i></div></td><td class="n">535</td><td class="n">77</td><td class="n">6</td></tr>
+        <tr><td class="k">ファイルの読み取り</td><td class="bar"><div class="trk"><i style="--v:329"></i></div></td><td class="n">329</td><td class="n">54</td><td class="n">9</td></tr>
+        <tr><td class="k">画面の操作</td><td class="bar"><div class="trk"><i style="--v:188"></i></div></td><td class="n">188</td><td class="n">33</td><td class="n">41</td></tr>
+        <tr><td class="k">メールの下書き</td><td class="bar"><div class="trk"><i style="--v:134"></i></div></td><td class="n">134</td><td class="n">11</td><td class="n">3</td></tr>
+      </tbody>
+    </table>
+    <p class="sub">回数の単位は回、利用者は人。数値は見本</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:イシューツリー（itree。課題の構造を示すときの基本形）
+     左の2列（コアイシュー → イシュー）は、ほぼ毎回この使い方をする。イシューは網羅的に分ける。網羅的とは数が多いことではなく、
+     2〜3個でも「確かにこれで全部である」と読み手が納得できる分け方のこと（利益＝売上−費用、社内／社外、前工程／後工程など）。
+     分解の軸は見出しの下に .ax で添えると、網羅している理由が伝わる。コアイシューとイシューが依頼で指定されていればそれを使い、
+     指定がなければ 自分で立てる。
+     右の2列（.r .f）は内容で変える。例：原因 → 事実／要素 → 現状（この見本）／仮説 → 検証方法／施策 → 効果。列を1つに減らしてもよい。
+     .n の中に箱 .b（.c 1列目／.i 2列目／.r 3列目／.f 4列目）と子の列 .ch を置くと、線は CSS が引く。
+     幅は --wc --wi --wr、見出し .it-h の子にも同じクラスを付ける（見出しの下線は列ごとに切れる）。見本の例は架空の店舗 -->
+<section class="slide">
+  <div class="ttl"><span class="sec">01 | 課題</span>店舗の営業利益の課題構造</div>
+  <div class="lead">営業利益の増加余地を売上と費用に分けて確認すると、客数の回復と変動費の削減に余地がある</div>
+  <div class="body" style="display:flex;flex-direction:column;justify-content:center;padding-bottom:30px">
+    <div class="itree" style="--vg:14px">
+      <div class="it-h"><div class="c">コアイシュー</div><div class="i">イシュー<span class="ax">利益 ＝ 売上 − 費用</span></div><div class="r">要素</div><div class="f">現状</div></div>
+      <div class="n"><div class="b c">店舗の営業利益を<br>どう増加させるか</div>
+        <div class="ch">
+          <div class="n"><div class="b i">売上を<br>増加できるか</div>
+            <div class="ch">
+              <div class="n"><div class="b r">客数</div><div class="ch"><div class="n"><div class="b f">平日夜の来店客数が前年より減少している</div></div><div class="n"><div class="b f">初回来店客の再来店率が低下している</div></div></div></div>
+              <div class="n"><div class="b r">客単価</div><div class="ch"><div class="n"><div class="b f">追加注文の比率は前年と同水準である</div></div></div></div>
+            </div></div>
+          <div class="n"><div class="b i">費用を<br>削減できるか</div>
+            <div class="ch">
+              <div class="n"><div class="b r">固定費</div><div class="ch"><div class="n"><div class="b f">賃料は契約期間中の変更ができない</div></div></div></div>
+              <div class="n"><div class="b r">変動費</div><div class="ch"><div class="n"><div class="b f">食材の廃棄量が仕入量に対して多い</div></div><div class="n"><div class="b f">閑散時間帯も繁忙時間帯と同じ人数を配置している</div></div></div></div>
+            </div></div>
+        </div></div>
+    </div>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:要素分解の表（dcmp。対象を要素（→ 小項目）に分け、要素ごとに 課題 ● 施策 を対応させる）
+     左の分解（.n → .m → .m）が主役。結合は grid-row / grid-column で書く。右の2列の名前は内容に合わせて変えてよい。
+     列名で括り出した言葉（「施策：」など）はセルに繰り返さない。●は丸の矢印 <i class="ca"></i>。行の高さは --r で全行そろえる -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 施策</span>〇〇の要素別施策</div>
+  <div class="lead">〇〇を〇〇、〇〇、〇〇に分解し、要素ごとの課題に施策を割り当てて、〇〇を実現する</div>
+  <div class="body" style="display:flex;flex-direction:column;justify-content:center;padding-bottom:30px">
+    <div class="dcmp" style="grid-template-rows:auto repeat(4,78px)">
+      <div class="h">対象</div><div class="h">要素</div><div class="h">小項目</div><div class="h">課題</div><div class="h x"></div><div class="h">施策</div>
+      <div class="n" style="grid-row:2/6">〇〇</div>
+      <div class="m" style="grid-row:2/4">〇〇</div>
+      <div class="m">〇〇</div><div class="d">〇〇が〇〇を超過している</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇まで削減する</div>
+      <div class="m">〇〇</div><div class="d">〇〇が〇〇に低下している</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇年かけて回復させる</div>
+      <div class="m" style="grid-column:2/4">〇〇</div><div class="d">〇〇が〇〇のまま放置されている</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を年〇回実施する</div>
+      <div class="m" style="grid-column:2/4">〇〇</div><div class="d">〇〇の処分に費用が発生する</div><div class="a"><i class="ca"></i></div><div class="o">〇〇を〇〇に転換し、費用を削減する</div>
+    </div>
+    <p class="cite">出典：〇〇をもとに作成</p>
+  </div>
+  <div class="foot"></div>
+</section>
+
+<!-- 部品:仮の画像（画面や写真がまだないとき。src="ph:説明" と width・height を書き、build.py img で説明を書いた縞の画像に変える）
+     縦横比は width と height のまま。説明は 15 字くらいまで。変換後は data-ph="説明" が残り、check が数え、pdf が止まる。
+     本物に替えるときは src を画像のパスにし、data-ph を消して、また build.py img を実行する。スクリーンショットは1ページ1枚 -->
+<section class="slide">
+  <div class="ttl"><span class="sec">02 | 実施内容</span>〇〇の回答画面</div>
+  <div class="lead">〇〇の画面から質問すると、〇〇の根拠を添えた回答が表示される</div>
+  <div class="body" style="display:flex;justify-content:center;align-items:flex-start">
+    <img src="ph:画面：〇〇の回答画面" width="800" height="450" alt="">
+  </div>
+  <div class="foot"></div>
+</section>
+
+</div>
+</body>
+</html>

@@ -12,7 +12,7 @@ description: HTMLスライドの骨子、作成、修正、点検、PDF化。研
 ## 手順
 
 1. **前提をそろえる。** 読み手、その人が知っていること、読み終えたあとにしてほしいこと、枚数か持ち時間、使える数値と出典を押さえる。足りなければ1回にまとめて聞く。既存の資料は `scripts/storyboard.py dump <html>` で筋を読む。
-   テーマを決め、そのガイドを読む：[neoAI](themes/neoai.md)、[研究発表・ゼミ](themes/lab-seminar.md)。
+   テーマを決め、そのガイドを読む：[neoAI](themes/neoai/guide.md)、[研究ゼミ](themes/lab-seminar/guide.md)。
 2. **骨子を見せる。** [主題と骨子](references/story.md)に沿って、ページごとにタイトル、メッセージ、根拠の案（図表の形と軸）を並べる。骨子を頼まれたら、返すのは骨子まで。
    完了条件：メッセージだけを上から読んで話が通り、ユーザーが合意している。
 3. **頼まれたページを作る。** [文章と文字](references/writing.md)、[図・表・グラフ](references/diagrams.md)、[HTMLの書き方](references/html.md)を読んでから書く。ファイルを変える直前に最新を読み直す。ユーザーがボードで編集していることがある。

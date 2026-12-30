@@ -27,7 +27,7 @@ PORT = 47615
 SEC_RE = re.compile(r'<section\b[^>]*\bclass="[^"]*\bslide\b[^"]*"[^>]*>.*?</section>', re.S)
 NOTES_RE = re.compile(r'<template class="sb-notes">(.*?)</template>', re.S)
 NOTE_RE = re.compile(r'<p data-note="([^"]+)">(.*?)</p>', re.S)
-NOTE_TARGETS = [("ttl", "タイトル"), ("big", "タイトル"), ("tm", "タイトル"), ("st", "タイトル"), ("lead", "リード文"),
+NOTE_TARGETS = [("ttl", "タイトル"), ("big", "タイトル"), ("tm", "タイトル"), ("st", "タイトル"), ("lead", "メッセージ"),
                 ("sb-ph", "中身の案"), ("to", "宛先"), ("dt", "日付"), ("foot", "フッター")]
 NOTE_TAGS = {"th": "表の見出し", "td": "表のセル", "tr": "表の行", "table": "表", "svg": "図", "img": "画像", "li": "箇条書きの項目",
              "ul": "箇条書き", "ol": "箇条書き"}
@@ -39,7 +39,7 @@ def strip_tags(s: str) -> str:
 
 
 def note_target(sec: str, note_id: str) -> str:
-    """コメントの付いた要素を「リード文」「表のセル」などの名前で返す（付いていなければページ全体）"""
+    """コメントの付いた要素を「メッセージ」「表のセル」などの名前で返す（付いていなければページ全体）"""
     m = re.search(r'<(\w+)\b([^>]*\bdata-sb-note="[^"]*\b%s\b[^"]*"[^>]*)>' % re.escape(note_id), sec)
     if not m:
         return "ページ全体"

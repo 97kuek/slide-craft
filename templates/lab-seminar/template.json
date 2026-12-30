@@ -1,0 +1,10 @@
+{
+  "name": "研究ゼミテンプレート",
+  "description": "表紙とメッセージラインから研究発表を組み立てる。",
+  "starter": "starter.html",
+  "stylesheets": [
+    "lab-seminar-v2.css",
+    "lab-seminar.css"
+  ],
+  "example": "example.html"
+}
