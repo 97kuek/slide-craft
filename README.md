@@ -2,6 +2,25 @@
 
 Macで使うローカルのストーリーボードです。ブラウザでページの見た目とメッセージラインを確認し、編集したHTMLを手元のファイルに保存できます。
 
+## フォルダ
+
+```
+app/            アプリ
+  web/          ブラウザの画面
+  server/       保存用サーバー
+  build/        ビルドとMacへのインストール
+templates/      スライドのテンプレート
+  neoai/        template.json、starter.html、example.html、theme/
+  lab-seminar/  （同じ構成）
+skill/          Claude CodeとCodexのスキル
+  slide-craft/  SKILL.md、references/、scripts/
+    themes/     neoai/ と lab-seminar/ に guide.md、sample.html、icons/
+tests/          テスト
+docs/           機能の説明
+```
+
+テンプレートを足すときは、`templates/neoai/` と同じ構成のフォルダを作ります。配信先のURLは、保存済みの資料が参照しているため `/slide-kit/<名前>/` のままです。
+
 ## Macで使う
 
 初回と、アプリのコードを更新したときに、プロジェクトのルートで次を実行します。ビルドにはNode.js 22以上が必要です。
@@ -40,4 +59,4 @@ npx skills add 97kuek/slide-craft
 
 資料・骨子・テンプレートは `~/.local/share/slide-craft/workspace/` に保存します。HTMLを取り込むと、初回の保存でこのフォルダに編集用のファイルが作られます。資料・骨子・テンプレートを削除すると同じフォルダの `trash/` へ移ります。
 
-`00_system/slide-kit/` には、既存の資料が使うCSSと素材があります。スキルの `scripts/storyboard.py open <資料.html>` とHTML内の「ボードで開く」からもSlide Craftが開きます。追加した操作と引き継いだ機能は [元のSTORYBOARDからの変更](docs/local-storyboard.md) を参照してください。
+スキルの `scripts/storyboard.py open <資料.html>` からもSlide Craftが開きます。Finderのほかのフォルダにある資料もホームに並べるときは、`SLIDE_CRAFT_PROJECT_ROOT=<フォルダ>` を付けて `npm run install:local` を実行します。追加した操作と引き継いだ機能は [元のSTORYBOARDからの変更](docs/local-storyboard.md) を参照してください。

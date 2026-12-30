@@ -1,12 +1,13 @@
 {
-  "name": "storyboard-kit",
+  "name": "slide-craft",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build-web.mjs",
+    "build": "node app/build/build-web.mjs",
     "test": "node --test tests/*.test.mjs",
-    "start": "npm run build && node scripts/local-server.mjs",
-    "install:local": "npm run build && node scripts/install-local.mjs"
+    "start": "npm run build && node app/server/local-server.mjs",
+    "install:local": "npm run build && node app/build/install-local.mjs",
+    "highlight": "node app/build/highlight.mjs"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "5.3.0",

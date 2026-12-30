@@ -11,7 +11,7 @@
 
 new    : アプリ（127.0.0.1:47615）の共通 CSS を指す雛形を作る
 check  : はみ出し（フッター・右端・セル内）と表記（neoAI、中黒の列挙、先方版に社内用語）をテキストで報告する
-         作り方のルールのうち機械で判定できるもの（リード2行以内、本文16px以上、テーマの3色以外の色、文字サイズの種類、
+         作り方のルールのうち機械で判定できるもの（メッセージ2行以内、本文16px以上、テーマの3色以外の色、文字サイズの種類、
          1ページに画像2枚以上、タイトルの句読点、資料の <style> による共通部品の上書き、仮の中身の残り）も見る
          指摘があれば終了コード 1（中黒の列挙と仮の中身は参考なので 0）
          パスに「提出用」を含むか --client のとき先方版として社内用語も見る。社内メモ（.memo、「社内メモ」の文言）は常に指摘する
@@ -30,7 +30,7 @@ pdf    : Chrome ヘッドレスで 1280x720 / 1枚1ページの PDF を作る。
 png    : 見た目の確認用に指定ページだけ低解像度の PNG にする（一時フォルダに出力）。all で全ページ
 img    : 画像を HTML に埋め込む（ボードは data: の画像しか出さないため）。HTML を書き換える
          <img src="ph:説明" width="800" height="450"> は、縦横比どおりに説明を書いた仮の画像にし、data-ph="説明" を残す
-         相対パスの画像は HTML のフォルダ、スキルの assets、アプリのテーマの順に探して data: にする。見つからない画像は一覧で出す
+         相対パスの画像は HTML のフォルダ、スキルの themes、アプリのテーマの順に探して data: にする。見つからない画像は一覧で出す
 bundle : 共通 CSS と画像を埋め込んだ単体 HTML を作る（メール・Slack で HTML を渡すとき用）。社内メモは pdf と同じく取り除く
          ph: は仮の画像にし、HTML のコメントは消す。見つからない画像は一覧で出す
 merge  : 複数の PDF を1つにする（既存 pptx の PDF と HTML の PDF をまとめるときなど）
@@ -51,7 +51,7 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 APP = Path(os.environ.get("SLIDE_CRAFT_APP", Path.home() / ".local/share/slide-craft/runtime/dist"))  # アプリが配る CSS とフォント
 SERVER = "http://127.0.0.1:47615"
-THEMES = {"neoai": "neoai-slide-v2.css", "lab-seminar": "lab-seminar.css"}
+THEMES = {"neoai": "neoai-slide-v2.css", "lab-seminar": "lab-seminar-v2.css"}
 CHROME_CANDIDATES = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -128,8 +128,7 @@ def new(out: Path, client: str, title: str, layout: str, theme: str, lab: str):
     esc = htmllib.escape
     date = datetime.date.today().strftime("%Y/%m/%d")
     if theme == "lab-seminar":
-        css = (SKILL / "assets/lab-seminar/base.css").read_text(encoding="utf-8").replace("〇〇研究室", lab)
-        base, first = f"<style data-slide-craft-base>\n{css}</style>\n", LAB_COVER.format(lab=esc(lab), title=esc(title))
+        base, first = f'<style>:root{{--foot-text:"© {esc(lab)}"}}</style>\n', LAB_COVER.format(lab=esc(lab), title=esc(title))
     else:
         base, first = "", (TITLE if layout == "title" else COVER).format(client=esc(client), title=esc(title), date=date)
     out.write_text(TEMPLATE.format(theme=theme, title=esc(title), css=f"{SERVER}/slide-kit/{theme}/theme/{THEMES[theme]}", base=base,
@@ -139,7 +138,7 @@ def new(out: Path, client: str, title: str, layout: str, theme: str, lab: str):
 
 def theme_of(src: str) -> str:
     """meta の storyboard-template か、共通 CSS の名前からテーマを決める（どちらもなければ neoai）。"""
-    return "lab-seminar" if re.search(r'content="lab-seminar"|lab-seminar\.css', src) else "neoai"
+    return "lab-seminar" if re.search(r'content="lab-seminar"|lab-seminar(?:-v2)?\.css', src) else "neoai"
 
 
 # ---------- check ----------
@@ -160,13 +159,13 @@ window.addEventListener('load', async () => {
     if (lead) {
       const ls = getComputedStyle(lead), lh = parseFloat(ls.lineHeight) || parseFloat(ls.fontSize) * 1.45;
       const lines = Math.round((lead.clientHeight - parseFloat(ls.paddingTop) - parseFloat(ls.paddingBottom)) / lh);
-      if (lines > 2) issues.push(`リードが ${lines} 行（2行以内に絞るかページを分ける）`);
+      if (lines > 2) issues.push(`メッセージが ${lines} 行（2行以内に絞るかページを分ける）`);
     }
     if (lead && body) {
-      // 共通CSSは本文をリードの箱の下端から 18px 以上離す。style で top を指定してそれより詰まったら指摘する
+      // 共通CSSは本文をメッセージの箱の下端から 18px 以上離す。style で top を指定してそれより詰まったら指摘する
       const d = lead.getBoundingClientRect().bottom - body.getBoundingClientRect().top;
-      if (d > 1) issues.push(`リードが本文に ${Math.round(d)}px 重なる（リードを短く）`);
-      else if (d > -17) issues.push(`リードと本文の間が ${Math.round(-d)}px しかない（本文の style の top を外す）`);
+      if (d > 1) issues.push(`メッセージが本文に ${Math.round(d)}px 重なる（メッセージを短く）`);
+      else if (d > -17) issues.push(`メッセージと本文の間が ${Math.round(-d)}px しかない（本文の style の top を外す）`);
     }
     if (ttl && ttl.scrollWidth > ttl.clientWidth + 2) issues.push('タイトルが1行に収まらない');
     let mb = 0, wb = null, mr = 0, wr = null;
@@ -347,7 +346,8 @@ def expand_css(css_path: Path, embed: bool) -> str:
         if ref.startswith(("http:", "https:", "data:", "#")):
             return m.group(0)
         f = target(ref)
-        return f"url({data_uri(f) if embed else f.as_uri()})"
+        # フォントは file:// だと Chrome が読み込まず、別の書体で測って印刷してしまうので、必ず埋め込む
+        return f"url({data_uri(f) if embed or f.suffix == '.woff2' else f.as_uri()})"
 
     return re.sub(r"url\(([^)]+)\)", repl, css)
 
@@ -653,9 +653,9 @@ def placeholders(src: str) -> str:
 
 
 def find_image(ref: str, base: Path):
-    """相対パスの画像を、HTML のフォルダ、スキルの assets、アプリのテーマの順に探す。"""
+    """相対パスの画像を、HTML のフォルダ、スキルの themes、アプリのテーマの順に探す。"""
     rel = htmllib.unescape(ref.split("?")[0].split("#")[0])
-    for root in (base, SKILL / "assets", *(APP / "slide-kit" / t / "theme" for t in THEMES)):
+    for root in (base, *(SKILL / "themes" / t for t in THEMES), *(APP / "slide-kit" / t / "theme" for t in THEMES)):
         f = (root / rel).resolve()
         if f.is_file():
             return f

@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { build } from '../scripts/build-web.mjs';
-import { startLocalServer } from '../scripts/local-server.mjs';
+import { build } from '../app/build/build-web.mjs';
+import { startLocalServer } from '../app/server/local-server.mjs';
 
 test('local board edits, shows, saves, undoes and reopens the same slides', async t => {
   await build();
@@ -353,7 +353,7 @@ test('local board edits, shows, saves, undoes and reopens the same slides', asyn
   await page.locator('#back').click();
   await settingsButton.waitFor();
 
-  const source = await readFile(new URL('../examples/neoai.html', import.meta.url));
+  const source = await readFile(new URL('../templates/neoai/example.html', import.meta.url));
   await page.locator('#html-file').setInputFiles({ name: '見本.html', mimeType: 'text/html', buffer: source });
   const title = page.locator('[data-message-for="1"]').getByRole('textbox', { name: 'タイトル', exact: true });
   await title.fill('手動で直したタイトル');
@@ -968,7 +968,7 @@ test('comments attach to clicked elements, stay out of exports and are sent to a
   await second.locator('.lead').click();
   const editor = page.getByRole('dialog', { name: 'コメント' });
   await editor.waitFor();
-  assert.match(await page.locator('#note-target').textContent(), /^リード文「工数を示す」/);
+  assert.match(await page.locator('#note-target').textContent(), /^メッセージ「工数を示す」/);
   assert.equal(await second.locator('.lead').textContent(), '工数を示す');
   await editor.getByRole('textbox').fill('もっと短く');
   await editor.getByRole('textbox').press('Enter');
@@ -984,7 +984,7 @@ test('comments attach to clicked elements, stay out of exports and are sent to a
   assert.equal(await second.locator('.sb-pin').count(), 2);
   const list = page.locator('#note-items li');
   assert.equal(await list.count(), 2);
-  assert.match(await list.nth(0).textContent(), /2ページ・リード文もっと短く/);
+  assert.match(await list.nth(0).textContent(), /2ページ・メッセージもっと短く/);
 
   await page.locator('#deck-state[data-state="saved"]').waitFor({ state: 'attached' });
   const saved = await readFile(created.path, 'utf8');
@@ -1039,7 +1039,7 @@ test('comments attach to clicked elements, stay out of exports and are sent to a
   await page.getByText(/送信を預かりました/).waitFor();
   assert.equal(await page.locator('#note-items li').count(), 0);
   const queued = (await (await page.request.get(waitUrl)).json()).prompt;
-  assert.match(queued, /1\. 2ページ目「最終報告で示すこと」のリード文（今の文字：「工数を示す」）\n {3}もっと短く/);
+  assert.match(queued, /1\. 2ページ目「最終報告で示すこと」のメッセージ（今の文字：「工数を示す」）\n {3}もっと短く/);
 
   // The AI edits the file; the board follows the change without a reload.
   await writeFile(created.path, (await readFile(created.path, 'utf8')).replace('工数を示す', '工数を短く示す'));

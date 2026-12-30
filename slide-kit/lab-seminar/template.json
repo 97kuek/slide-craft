@@ -1,9 +1,0 @@
-{
-  "name": "研究ゼミテンプレート",
-  "description": "白地に黒の太字タイトルと下線。紺の表と結論の一文、章扉、数式、参考文献で研究発表を組み立てる。",
-  "starter": "starter.html",
-  "stylesheets": [
-    "lab-seminar.css"
-  ],
-  "example": "examples/lab-seminar.html"
-}
